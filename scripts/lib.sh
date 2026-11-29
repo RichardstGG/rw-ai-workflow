@@ -17,7 +17,7 @@ rw_load() {
   RW_PROJECT=$RW_HOME/projects/$k; RW_STATE=$RW_HOME/task-state/$k; RW_LOGS=$RW_HOME/logs/$k; RW_WT=$RW_WORKTREES/$k
   RW_BASE=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)
   RW_BASE=${RW_BASE:-main}
-  RW_CODEX_NETWORK=false; RW_WRITABLE_ROOTS=(); RW_READ_ROOTS=()
+  RW_CODEX_NETWORK=false; RW_WRITABLE_ROOTS=(); RW_READ_ROOTS=(); RW_VERIFY=host
   if [ -f "$RW_PROJECT/config.sh" ]; then . "$RW_PROJECT/config.sh"; fi
 }
 
@@ -38,9 +38,12 @@ rw_verify() {
 # rw_log_dir N: per-issue log dir (created)
 rw_log_dir() { mkdir -p "$RW_LOGS/issue-$1" && echo "$RW_LOGS/issue-$1"; }
 
+# rw_issue: N of the issue worktree $PWD is in (its directory is issue-N)
+rw_issue() { local n; n=$(basename "$(git rev-parse --show-toplevel)"); echo "${n#issue-}"; }
+
 # rw_work_model: the WORK_MODEL ai-run recorded for the issue whose worktree is $PWD (empty if none); call after rw_load
 rw_work_model() {
-  local n; n=$(basename "$(git rev-parse --show-toplevel)"); n=${n#issue-}
+  local n; n=$(rw_issue)
   ( WORK_MODEL=; if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "${WORK_MODEL:-}" )
 }
 

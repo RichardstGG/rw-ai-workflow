@@ -3,6 +3,10 @@
 
 RW_BASE=__BASE__                 # base branch for worktrees and PRs
 
+# How ai-run checks a worker's change: host = full verify.sh on this machine;
+# ci = only quick checks here (quick-check.sh), then push and wait for the PR's CI (ci-wait.sh). Use ci once CI covers verify.sh.
+RW_VERIFY=host
+
 # Codex worker sandbox (written to each worktree's .codex/config.toml)
 RW_CODEX_NETWORK=false           # true if tests need a local socket or the network (e.g. flutter test)
 RW_WRITABLE_ROOTS=()             # extra dirs the worker may write, e.g. ("$HOME/.pub-cache" "$HOME/sdk/flutter")
