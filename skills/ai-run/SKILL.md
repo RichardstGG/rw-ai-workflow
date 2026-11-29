@@ -37,14 +37,14 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
   - 具體模型也由主控的 Claude 依難度決定：agy 從 `agy models` 選（例如簡單用 `gemini-4-neon-medium`、一般 `gemini-4-neon-high`、偏難 `gemini-4-neon-xhigh`）；Codex 預設用 `~/.codex/config.toml` 的模型（sol），要換才指定。不指定模型就用各自的預設。
   - 主 Claude 把結果寫在任務檔第一行：`開跑 #N agy <模型>`／`開跑 #N codex <模型>`（模型可省略），派工時用一行告訴使用者每個 issue 的實作者、模型與理由。
 - 模型由 task-state 的 `WORK_MODEL` 傳給 worker：Dispatch 6 啟動前 `$S/task-state.sh N WORK_MODEL=<模型>`（不指定就 `WORK_MODEL=`），`agy-launch.sh`／`codex-launch.sh` 會讀它。
-- **agy 連續兩次失敗才改派 Codex**：失敗指 worker 沒寫報告（額度問題除外）、STATUS 為 blocked／partial 且原因不是 ENV_LIMITED、或 host verify 失敗（Finalize 1、2）；worker 還沒開始就結束不算。第一次失敗照 Finalize 2 用 agy 重派一次；第二次失敗 → `hc kill`／`hc rm <r>-N-work`，`$S/task-state.sh N WORK_MODEL=`（用 Codex 預設的 sol；主控的 Claude 指定了改派用的模型就填它），任務檔附 issue 全文、`git -C "$wt" diff`、兩次的失敗原因，用 `rw-codex` 照 Dispatch 6 啟動，並 `$S/hc-tell.sh parent "#N agy 失敗兩次，改派 Codex"`。改派後照 Codex 的規則（Finalize 2 再重派一次）。
+- **agy 連續兩次失敗才改派 Codex**：失敗指 worker 沒寫報告（額度問題除外）、STATUS 為 blocked／partial 且原因不是 ENV_LIMITED、或 quick check／host verify／CI 失敗（Finalize 1、2、4a）；worker 還沒開始就結束不算。第一次失敗照 Finalize 2 用 agy 重派一次；第二次失敗 → `hc kill`／`hc rm <r>-N-work`，`$S/task-state.sh N WORK_MODEL=`（用 Codex 預設的 sol；主控的 Claude 指定了改派用的模型就填它），任務檔附 issue 全文、`git -C "$wt" diff <base>`、兩次的失敗原因，用 `rw-codex` 照 Dispatch 6 啟動，並 `$S/hc-tell.sh parent "#N agy 失敗兩次，改派 Codex"`。改派後照 Codex 的規則（Finalize 2 再重派一次）。
   - 例外：agy 回報 blocked 是因為 issue 本身有只能由使用者決定的問題（QUESTIONS 是在問決策，換實作者也一樣）→ 不算失敗，照 Finalize 1 標 `ai:blocked`。
 - **實作者額度用完**（worker 沒寫報告，`hc read <r>-N-work --lines 200` 提到 usage limit／quota／rate limit；agy 和 Codex 都一樣，不計入失敗次數）→ 停下來問使用者，不自動改派：
   1. 另一個實作者（agy 用完就 Codex `rw-codex`，Codex 用完就 Antigravity `rw-agy-work`）
   2. Claude Sonnet（`rw-claude`）
   3. Claude Opus（`rw-claude-opus`）
   4. 等額度恢復
-  改派前先 `hc kill`／`hc rm` 舊的 worker，`$S/task-state.sh N WORK_MODEL=`（舊模型不適用新的實作者；要指定就填新的），任務檔附 `git diff` 請新的實作者接續。
+  改派前先 `hc kill`／`hc rm` 舊的 worker，`$S/task-state.sh N WORK_MODEL=`（舊模型不適用新的實作者；要指定就填新的），任務檔附 `git -C "$wt" diff <base>` 請新的實作者接續。
 - Finalize 2 的重派（agy 的第二次失敗例外，見上）、Apply review 都沿用該 issue 目前的實作者與模型（task-state 的 `WORKER`、`WORK_MODEL`）；遇額度不足時同上詢問。
 - claude 第一次在某個資料夾啟動會詢問是否信任，終端機會變成 `blocked`，照上面的規則請使用者 attach 處理。agy 的信任由 `agy-launch.sh` 自動寫入（只限本 repo 的 issue worktree），仍出現信任詢問時一樣請使用者處理。
 - `rw-claude`、`rw-claude-opus` 以 auto mode 執行（不用逐一審核指令），git／gh／hc 一律禁止；auto mode 擋下的動作或仍出現的權限詢問，同樣請使用者 attach 決定。
@@ -72,11 +72,19 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 ## Finalize（issue Claude）
 以下的 git 指令都在 worktree 內執行：`cd "$wt"` 或 `git -C "$wt" ...`。
 1. 讀 `$wt/.tmp/rw/report.md`。沒有這個檔案 → `hc read <r>-N-work --lines 200` 判斷原因（額度用完見「實作者」；實作者是 agy 時照「實作者」的失敗規則重派／改派；其他實作者錯誤或卡住就告訴使用者並停下）。STATUS 為 blocked，或 partial 但原因不是 ENV_LIMITED → 實作者是 agy 時先照「實作者」的失敗規則重派／改派；否則在 issue 留言貼 QUESTIONS，標 `ai:blocked`，回報主 Claude。
-2. **在 host 跑完整 verify**（不信任 sandbox 結果）：`$S/hc-spawn.sh N verify "bash $S/verify.sh"`，再 `hc wait <r>-N-verify --timeout 1800 --json`，看 `exit_code`；失敗時 `hc read <r>-N-verify --lines 200` 取 log。讀完 `hc rm <r>-N-verify`。
-   失敗 → 重派一次（agy 第二次失敗改派 Codex，見「實作者」）：`hc kill`／`hc rm <r>-N-work`，任務檔附 issue 全文、`git -C "$wt" diff`、失敗 log，再照 Dispatch 6 啟動。worker 還沒開始就結束（啟動失敗）不計入次數。
-3. 在 `$wt` 內只 `git add -- <FILES 列出的路徑>`，確認 `git status --porcelain` 沒有 FILES 以外的變更；commit（用 COMMIT_MESSAGE，非 Codex 時附上「實作者」的 Implemented by 那行）。`git push -u origin ai/issue-N`。
-4. `gh pr create --draft --repo <repo> --base <base> --head ai/issue-N --title ... --body ...`
-   body：🤖 標記、`Closes #N`、`Worker: Codex`／`Worker: Antigravity`／`Worker: Claude Sonnet`／`Worker: Claude Opus`（附模型；agy 失敗兩次後改派的寫明）、SUMMARY、TESTS、ENV_LIMITED 與 QUESTIONS（待人工驗證的項目）。`$S/task-state.sh N PR=<url>`。
+2. 驗證（不信任 sandbox 結果）：
+   - 在 `$wt` 內只 `git add -- <FILES 列出的路徑>`，確認 `git status --porcelain` 沒有 FILES 以外的變更，再跑 `$S/quick-check.sh`（`git diff --cached --check`、改到的 `.sh` 跑 `bash -n`）。exit 1 → 照下面的失敗規則；最後一行 `VERIFY=host|ci` 是 config.sh 的 `RW_VERIFY`，決定接下來怎麼驗證（exit 64 是設定值錯了，告訴使用者並停下）。
+   - `VERIFY=host`：**在 host 跑完整 verify**：`$S/hc-spawn.sh N verify "bash $S/verify.sh"`，再 `hc wait <r>-N-verify --timeout 1800 --json`，看 `exit_code`；失敗時 `hc read <r>-N-verify --lines 200` 取 log。讀完 `hc rm <r>-N-verify`。
+   - `VERIFY=ci`：host 不跑 verify（CI 已涵蓋，也避免 host 記憶體不夠），直接做第 3、4 步，在第 4a 步等 CI。
+   失敗（quick check、host verify，或第 4a 步的 CI）→ 重派一次（agy 第二次失敗改派 Codex，見「實作者」）：`hc kill`／`hc rm <r>-N-work`，任務檔附 issue 全文、`git -C "$wt" diff <base>`（含已 push 的 commit 和還沒 commit 的變更）、失敗 log（CI 失敗用 `$log/ci-failed.log`），再照 Dispatch 6 啟動，worker 完成後從第 1 步重來。worker 還沒開始就結束（啟動失敗）不計入次數。
+3. commit（用 COMMIT_MESSAGE，非 Codex 時附上「實作者」的 Implemented by 那行）。`git push -u origin ai/issue-N`。重派後的修正是新的 commit，一樣這樣 push，不 force push、不 amend 已 push 的 commit。
+4. PR 已存在（task-state 有 `PR`）就跳過這步。`gh pr create --draft --repo <repo> --base <base> --head ai/issue-N --title ... --body ...`
+   body：🤖 標記、`Closes #N`、`Worker: Codex`／`Worker: Antigravity`／`Worker: Claude Sonnet`／`Worker: Claude Opus`（附模型；agy 失敗兩次後改派的寫明）、SUMMARY、TESTS、ENV_LIMITED 與 QUESTIONS（待人工驗證的項目）。`$S/task-state.sh N PR=<url>`。CI 模式的 TESTS 寫「CI」，第 4a 步通過後不必改 body。
+4a. 只在 `VERIFY=ci`：等 CI。`$S/hc-spawn.sh N verify "bash $S/ci-wait.sh"`（從 task-state 讀 PR，等 GitHub 看到剛 push 的 commit 再 `gh pr checks --watch`），`hc wait <r>-N-verify --timeout 3600 --json`，`reason` 是 timeout 就再 wait（CI 還在跑）。看 `exit_code`：
+   - 0 → CI 全部通過；push 後 3 分鐘內沒有任何 check 出現（workflow 的 paths 過濾，例如只改文件）也算通過。繼續第 5 步。
+   - 1 → `hc read <r>-N-verify --lines 80` 看摘要，失敗 job 的 log 在 `$log/ci-failed.log`（`gh run view <run> --log-failed` 的輸出）；照第 2 步的失敗規則重派。PR head 不是剛 push 的 commit 也是 exit 1：先確認 push 成功再重跑這步，不算失敗次數。
+   - 64 → task-state 沒有 PR，補 `$S/task-state.sh N PR=<url>` 再重跑。
+   讀完 `hc rm <r>-N-verify`。
 5. `gh issue edit N --remove-label ai:in-progress --add-label ai:review`
 6. Review：`$S/hc-spawn.sh N review rw-agy-review`（不帶任務檔；prompt 由 `agy-launch.sh` 組好），照「hc 使用規則」wait。agy 只讀 worktree，把結果寫到 `$log/review.md`。
    - `$log/review.md` 有內容 → `$S/post-review.sh <PR URL> $log/review.md`（在 worktree 內執行；標題的模型名稱由 `agy-launch.sh` 記錄的實際模型決定）。它貼 PR comment；結論是 APPROVE 時把 PR 轉成 ready for review，否則維持 draft。把結果告訴使用者。
@@ -90,7 +98,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
    「🤖 Antigravity review」的留言只是參考：只納入使用者在 comment 中點名要改的條目。
 2. worktree 不在就 `wt=$($S/new-worktree.sh N)`（分支已存在時會直接沿用它）。
 3. 用該 issue 目前的實作者，先 `hc kill`／`hc rm <r>-N-work`（還在的話），任務檔附 issue 全文、目前的 `git -C "$wt" diff <base>...`、fix brief，照 Dispatch 6 啟動。
-4. 同 Finalize 1～3（不 force push），在 PR 留言摘要，label 改 `ai:review`，再跑一次 Finalize 6、7。
+4. 同 Finalize 1～4a（PR 已存在，第 4 步跳過；`VERIFY=ci` 時一樣等 CI 通過；不 force push），在 PR 留言摘要，label 改 `ai:review`，再跑一次 Finalize 6、7。
 
 ## Cleanup（PR merge 後，在主對話執行）
 它會結束這個 issue 的 issue Claude，所以不要在 issue Claude 裡跑。

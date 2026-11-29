@@ -1,6 +1,6 @@
 # rw-ai-workflow
 
-**Version:** 0.2.10
+**Version:** 0.3.0
 
 A Claude Code plugin for a three-agent workflow on GitHub issues, with every agent running as a herdr core (`hc`) terminal:
 
@@ -76,6 +76,11 @@ Claude starts terminals only through `hc-spawn.sh` (which accepts only the workf
 
 `scripts/verify.sh` runs, from the repo root, `~/automation/projects/<owner>__<repo>/verify.sh` or else the repo's own `scripts/ai/verify.sh`.
 It should mirror the Linux-runnable part of CI and accept `--sandbox`, where steps needing sockets, D-Bus or the network print `ENV_LIMITED: skipped <step>` instead of running.
+
+After the worker finishes, Claude checks its change on the host according to `RW_VERIFY` in `config.sh`:
+
+- `host` (default): the full verify script runs on the host before the PR is opened.
+- `ci`: the host only runs `quick-check.sh` (`git diff --check`, `bash -n` on changed `.sh`), then Claude pushes, opens the draft PR and waits for its CI with `ci-wait.sh`. A failed CI run sends the failed job logs back to the worker. A PR that triggers no check within 3 minutes (workflow `paths` filters) counts as passed. Use it once CI covers what verify does, to keep heavy builds off a busy host.
 
 Example `config.sh` for a Flutter project whose tests need a local socket:
 
