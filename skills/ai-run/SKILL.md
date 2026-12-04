@@ -3,7 +3,7 @@ name: ai-run
 description: Run one ai:ready GitHub issue through Antigravity or Codex (routed by complexity; Claude Sonnet or Opus on request) in its own worktree outside the repo, all agents as herdr core (hc) terminals - verify on the host, open a draft PR, get an Antigravity review, and apply the user's review comments; from a version's main conversation, plan issues and dispatch each one ("派工 #N"). Triggers - "開跑 #N", "派工 #N", "PR #X 有 comment", "agy work", "claude work".
 ---
 
-分工：Claude 規劃、在 host 驗證、commit／push、開 draft PR；實作者依複雜度分流（見「實作者」）：一般 issue 交給 Antigravity（agy），有必要的才用 Codex；兩者都在每個 issue 專屬的 worktree 內實作。agy 也做 review。使用者 review 並 merge。
+分工：Claude 規劃、在 host 驗證、commit／push、開 draft PR；實作者依複雜度分流（見「實作者」）：一般 issue 交給 Antigravity（agy），有必要的才用 Codex；兩者都在每個 issue 專屬的 worktree 內實作。agy 也做 review。符合條件的 PR 由 `auto-merge.sh` 自動 merge（config 的 `RW_AUTO_MERGE`，見 Finalize 7），其餘由使用者 review 並 merge。
 所有 agent 都是 herdr core（`hc`）的終端機：主 Claude → 每個 issue 一個 issue Claude → 它的 worker、verify、reviewer。
 
 ## 路徑與前置
@@ -12,7 +12,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 - 這個 repo 還沒跑過 ai-setup（`~/automation/projects/<owner>__<repo>/config.sh` 不存在），或 `hc templates` 裡沒有 `rw-codex` → 先照 `ai-setup` skill 做完再繼續。
 - worktree：`~/worktree/<owner>__<repo>/issue-N`；每個 issue 的狀態：`~/automation/task-state/<owner>__<repo>/issue-N.env`；任務檔、review：`~/automation/logs/<owner>__<repo>/issue-N/`（下稱 `$log`）。
 - 終端機名稱：`<r>-N`（issue Claude）、`<r>-N-work`、`<r>-N-verify`、`<r>-N-review`，`<r>` 是 `$S/hc-spawn.sh` 印出的前綴（repo 名稱轉小寫）。context 被壓縮或換對話時，用 `$S/task-state.sh list`（`TERM_*` 欄位）和 `hc ls --label rw_repo=<owner>__<repo>` 找回。
-- push、開 issue、建 label 需使用者明確同意；PR 由使用者自己 merge（Claude 不跑 `gh pr merge`）。
+- push、開 issue、建 label 需使用者明確同意；PR 只能經 `$S/auto-merge.sh` merge（它檢查所有條件，條件不符就不 merge），否則由使用者自己 merge；Claude 不直接跑 `gh pr merge`（權限禁止）。
 - `.claude/settings.local.json` 不是合法 JSON（`python3 -m json.tool`）→ 先停下來告訴使用者。
 
 ## hc 使用規則（每一步都適用）
@@ -35,9 +35,10 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
   - agy：Scope 是少數幾個檔案、issue 已寫明做法、照著改加上補測試就能完成（文件、設定、文字、單一函式或腳本的修正、照既有模式加小功能）。
   - Codex：要跨多個模組推理或重構、要自己追 bug 根因、牽涉併發／安全／資料遷移、測試難寫，或 issue 只寫目標沒寫做法。
   - 具體模型也由主控的 Claude 依難度決定：agy 從 `agy models` 選（例如簡單用 `gemini-4-neon-medium`、一般 `gemini-4-neon-high`、偏難 `gemini-4-neon-xhigh`）；Codex 預設用 `~/.codex/config.toml` 的模型（sol），要換才指定。不指定模型就用各自的預設。
-  - 主 Claude 把結果寫在任務檔第一行：`開跑 #N agy <模型>`／`開跑 #N codex <模型>`（模型可省略），派工時用一行告訴使用者每個 issue 的實作者、模型與理由。
+  - 主 Claude 把結果寫在任務檔第一行：`開跑 #N agy <模型>`／`開跑 #N codex <模型>`（模型可省略）。使用者沒指定時，派工前要先列給使用者核准（見「主對話」第 2 步）。
 - 模型由 task-state 的 `WORK_MODEL` 傳給 worker：Dispatch 6 啟動前 `$S/task-state.sh N WORK_MODEL=<模型>`（不指定就 `WORK_MODEL=`），`agy-launch.sh`／`codex-launch.sh` 會讀它。
-- **agy 連續兩次失敗才改派 Codex**：失敗指 worker 沒寫報告（額度問題除外）、STATUS 為 blocked／partial 且原因不是 ENV_LIMITED、或 quick check／host verify／CI 失敗（Finalize 1、2、4a）；worker 還沒開始就結束不算。第一次失敗照 Finalize 2 用 agy 重派一次；第二次失敗 → `hc kill`／`hc rm <r>-N-work`，`$S/task-state.sh N WORK_MODEL=`（用 Codex 預設的 sol；主控的 Claude 指定了改派用的模型就填它），任務檔附 issue 全文、`git -C "$wt" diff <base>`、兩次的失敗原因，用 `rw-codex` 照 Dispatch 6 啟動，並 `$S/hc-tell.sh parent "#N agy 失敗兩次，改派 Codex"`。改派後照 Codex 的規則（Finalize 2 再重派一次）。
+- **升級實作者或模型一律先問使用者，不自動改派**（agy → Codex、Codex terra/sol 修不好想改 Opus、換更強的模型都算）。同一個實作者、同一個模型重派一次（Finalize 2、Finalize 6 的修正輪）不算升級，照常自動。
+- **agy 連續兩次失敗才考慮改派**：失敗指 worker 沒寫報告（額度問題除外）、STATUS 為 blocked／partial 且原因不是 ENV_LIMITED、或 quick check／host verify／CI 失敗（Finalize 1、2、4a）；worker 還沒開始就結束不算。第一次失敗照 Finalize 2 用 agy 重派一次；第二次失敗 → 停下來，`$S/hc-tell.sh parent "需要你決定：#N agy 失敗兩次（<原因>），建議改派 <實作者> <模型>"`，等主 Claude 用 `$S/hc-tell.sh N "<決定>"` 轉回使用者的答覆。同意後 `hc kill`／`hc rm <r>-N-work`，`$S/task-state.sh N WORK_MODEL=<模型>`（不指定就 `WORK_MODEL=`），任務檔附 issue 全文、`git -C "$wt" diff <base>`、兩次的失敗原因，用新的實作者照 Dispatch 6 啟動；之後照新實作者的規則（Finalize 2 再重派一次）。其他實作者重派一次後仍失敗，或你判斷需要更強的實作者／模型，也一樣這樣問。
   - 例外：agy 回報 blocked 是因為 issue 本身有只能由使用者決定的問題（QUESTIONS 是在問決策，換實作者也一樣）→ 不算失敗，照 Finalize 1 標 `ai:blocked`。
 - **實作者額度用完**（worker 沒寫報告，`hc read <r>-N-work --lines 200` 提到 usage limit／quota／rate limit；agy 和 Codex 都一樣，不計入失敗次數）→ 停下來問使用者，不自動改派：
   1. 另一個實作者（agy 用完就 Codex `rw-codex`，Codex 用完就 Antigravity `rw-agy-work`）
@@ -45,7 +46,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
   3. Claude Opus（`rw-claude-opus`）
   4. 等額度恢復
   改派前先 `hc kill`／`hc rm` 舊的 worker，`$S/task-state.sh N WORK_MODEL=`（舊模型不適用新的實作者；要指定就填新的），任務檔附 `git -C "$wt" diff <base>` 請新的實作者接續。
-- Finalize 2 的重派（agy 的第二次失敗例外，見上）、Apply review 都沿用該 issue 目前的實作者與模型（task-state 的 `WORKER`、`WORK_MODEL`）；遇額度不足時同上詢問。
+- Finalize 2 的重派（agy 的第二次失敗改問使用者，見上）、Apply review 都沿用該 issue 目前的實作者與模型（task-state 的 `WORKER`、`WORK_MODEL`）；遇額度不足時同上詢問。
 - claude 第一次在某個資料夾啟動會詢問是否信任，終端機會變成 `blocked`，照上面的規則請使用者 attach 處理。agy 的信任由 `agy-launch.sh` 自動寫入（只限本 repo 的 issue worktree），仍出現信任詢問時一樣請使用者處理。
 - `rw-claude`、`rw-claude-opus` 以 auto mode 執行（不用逐一審核指令），git／gh／hc 一律禁止；auto mode 擋下的動作或仍出現的權限詢問，同樣請使用者 attach 決定。
 - Antigravity 實作時，commit 訊息註明 `Implemented by Antigravity via rw-ai-workflow`；Claude Sonnet 實作時註明 `Implemented by Claude Sonnet via rw-ai-workflow`；Claude Opus 實作時註明 `Implemented by Claude Opus via rw-ai-workflow`。
@@ -53,12 +54,18 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 ## 主對話：規劃與派工
 一個大版本開一個主對話（主 Claude，使用者用 `hc run --bg --name main --cwd <主 checkout> claude` 啟動並 attach），只負責討論、開 issue、派工、追進度；每個 issue 交給一個 issue Claude 跑完，主對話不讀 diff、不跑驗證，以免吃掉 context。
 1. 規劃：和使用者討論技術方案，把決定寫進 issue 本文（**Scope**、**Done when**、技術方案與理由）。issue Claude 從零開始，只看得到 issue。`gh issue create` 要經使用者同意，新 issue 標 `ai:proposed`。
+   - UI 變更、或使用者要求用圖看的複雜架構：先上 Figma 給使用者看，同意後才寫進 issue。
+   - issue 是新增或修改架構（改架構文件，而不是開發）或其他使用者要親自審的內容 → 加標 `ai:human-review`，它的 PR 不會自動 merge。
 2. 使用者說「派工 #N [#M …]」：
    - 先在主對話內做 Dispatch 2 的 Scope 重疊檢查（包含這批 issue 彼此之間的重疊），有重疊就停下來說明。
+   - **派工前先核准**：使用者沒有指定實作者／模型的 issue，逐一列出 issue Claude 的模型（Sonnet／Opus）、實作者與模型、一行理由，例如 `#601 issue Claude: Sonnet ｜ worker: Codex sol — 要追藍牙重連的根因`，使用者同意後才派工；同意只涵蓋列出的內容，使用者改了哪個就照改的派。
    - 每個 issue 寫一個任務檔 `$log/issue-task.md`，第一行是 `/rw-ai-workflow:ai-run 開跑 #N <實作者> [模型]`（照「實作者」的分流決定，例如 `開跑 #N agy gemini-4-neon-high`、`開跑 #N codex`），第二行是「照 ai-run skill 的 Dispatch／Finalize 執行，不要自己實作或修改主 checkout」（issue Claude 不一定會自己對到 skill；在 plugin 自己的 repo 裡它曾直接動手改程式），接著是版本目標、這個 issue 和其他 issue 的關係，以及「完成或 blocked 時用 `$S/hc-tell.sh parent "<一行結論>"` 回報」（`$S` 寫成絕對路徑）。
    - `$S/hc-spawn.sh N issue "claude --model sonnet" $log/issue-task.md`（issue Claude 帶 `--outlive-parent`，主 Claude 重開不影響它）。
    - issue Claude 預設用 Sonnet。要改用 Opus（`"claude --model opus --effort high"`，hc-spawn 只放行這兩種）**必須先問使用者、得到同意**（說明哪個 issue、為什麼要用 Opus）；使用者在這次派工明確指定某個 issue 用 Opus 就算同意。同意只適用於那次問到的 issue。
-3. issue Claude 的回報、以及 hc 在它 blocked／結束時的通知，會自動成為主對話的訊息；需要等待時用 `hc wait --children any --timeout 600 --json`。收到後只用一行告訴使用者：PR 連結、agy 結論（ready／draft）、待人工驗證的項目。blocked 時轉述 QUESTIONS。
+3. issue Claude 的回報、以及 hc 在它 blocked／結束時的通知，會自動成為主對話的訊息；需要等待時用 `hc wait --children any --timeout 600 --json`。依回報開頭處理：
+   - `#N merged`：不必問，直接跑 Cleanup（`$S/cleanup.sh N`，見最後一節），再用一行告訴使用者：PR 連結、待人工驗證幾項（列在 `ai:verify` 的「待人工驗證」issue）。
+   - `需要你審：`／`需要你決定：`：把原因和 PR 連結轉述給使用者；使用者的答覆用 `$S/hc-tell.sh N "<答覆>"` 轉回 issue Claude（它已結束就照第 4 步重新啟動）。
+   - blocked：轉述 QUESTIONS。
 4. review 意見在該 issue 的 issue Claude 裡處理，merge 後的 Cleanup 在主對話跑（見最後一節）；使用者在主對話說「PR #X 有 comment」時，用 `$S/hc-tell.sh N "PR #X 有 comment"` 轉過去，不在主對話修。它以 exit 1 結束（issue Claude 已結束）時，先 `hc rm <r>-N`，再照第 2 步重新啟動一個，任務檔寫「PR #X 有 comment」。
 
 ## Dispatch（issue Claude；可並行，一個 issue 一個 worktree）
@@ -91,15 +98,21 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
    - 沒有 review.md，或 reviewer 進入 error → `hc kill`／`hc rm <r>-N-review`，改用 `rw-agy-review-lite` 重來一次，同樣用 `$S/post-review.sh <PR URL> $log/review.md` 貼 comment。兩次都失敗就告訴使用者原因，不影響 PR、不再重試。
    - reviewer 一啟動就以 exit 1 結束：diff 是空的，`hc read` 確認後告訴使用者。
    - 結束後 `hc kill`／`hc rm <r>-N-review`（agy 寫完 review 後仍停在互動畫面，終端機還活著）。
-7. 回報主 Claude：`$S/hc-tell.sh parent "#N <PR 連結> ready|draft；待人工驗證：<項目>"`（blocked 時附 QUESTIONS）。
+   - 結論不是 APPROVE → 修正輪一次：把 agy 的 findings 整理成 fix brief，照 Apply review 2～4 用同一個實作者與模型修（不算升級），再跑一次這一步。第二次還不是 APPROVE → 第 7 步照「停下來」處理。
+7. Merge 或停下來：
+   - 先自己檢查：`git -C "$wt" diff --name-only <base>...HEAD` 的每個檔案都在 issue 的 Scope 內。有超出的 → 停下來，原因寫「超出 Scope：<檔案>」。
+   - 在範圍內 → 把 report 的 QUESTIONS 裡要人工驗證的項目（實機、現場測試等）寫到 `$log/verify.md`（沒有就留空檔），在 `$wt` 內跑 `$S/auto-merge.sh --verify $log/verify.md`：
+     - exit 0（已 merge；待驗證項目已貼到「待人工驗證」issue）→ `$S/hc-tell.sh parent "#N merged <PR 連結>；待驗證：<n> 項"`，然後停住，等主對話跑 Cleanup（它會結束這個終端機）。
+     - exit 2（印出 `not merged:` 和每個原因，什麼都沒動）→ 停下來。
+   - 停下來時：PR 維持原狀，`$S/hc-tell.sh parent "需要你審：#N <PR 連結> — <原因；待人工驗證：<項目>>"`（blocked 時附 QUESTIONS），等使用者的 comment 或決定。
 
 ## Apply review（使用者說「PR #X 有 comment」）
 1. 讀取 review comments，整理成 fix brief（逐條列出檔案、行號、要改什麼；使用者標註「不用改」的略過）。
    「🤖 Antigravity review」的留言只是參考：只納入使用者在 comment 中點名要改的條目。
 2. worktree 不在就 `wt=$($S/new-worktree.sh N)`（分支已存在時會直接沿用它）。
 3. 用該 issue 目前的實作者，先 `hc kill`／`hc rm <r>-N-work`（還在的話），任務檔附 issue 全文、目前的 `git -C "$wt" diff <base>...`、fix brief，照 Dispatch 6 啟動。
-4. 同 Finalize 1～4a（PR 已存在，第 4 步跳過；`VERIFY=ci` 時一樣等 CI 通過；不 force push），在 PR 留言摘要，label 改 `ai:review`，再跑一次 Finalize 6、7。
+4. 同 Finalize 1～4a（PR 已存在，第 4 步跳過；`VERIFY=ci` 時一樣等 CI 通過；不 force push），在 PR 留言摘要，label 改 `ai:review`，再跑一次 Finalize 6、7（`ai:human-review` 和 `RW_HUMAN_REVIEW` 的路徑仍會擋下自動 merge，那些 PR 永遠由使用者 merge）。
 
-## Cleanup（PR merge 後，在主對話執行）
+## Cleanup（PR merge 後，在主對話執行；自動 merge 時收到 `#N merged` 就直接跑，使用者手動 merge 時等使用者說）
 它會結束這個 issue 的 issue Claude，所以不要在 issue Claude 裡跑。
 `$S/cleanup.sh N`（結束並移除這個 issue 的 hc 終端機、移除 worktree、刪已 merge 的本地分支、關閉 issue 並移除 `ai:review`（base 不是預設分支時 GitHub 不會自動關）、清掉 task-state；log 保留）。
