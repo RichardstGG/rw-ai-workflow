@@ -1,12 +1,13 @@
 # rw-ai-workflow
 
-**Version:** 0.3.0
+**Version:** 0.4.0
 
 A Claude Code plugin for a three-agent workflow on GitHub issues, with every agent running as a herdr core (`hc`) terminal:
 
 - **Claude** plans issues, verifies on the host, commits, pushes and opens draft PRs.
 - **Antigravity** implements ordinary issues and **Codex** the ones that need it, each in its own git worktree; the dispatching Claude picks the worker and model per issue, and an issue moves to Codex after agy fails twice in a row.
-- **Antigravity (agy)** reviews every PR and posts a comment (APPROVE → ready for review, otherwise draft); it can also implement on request. **Claude Sonnet** is the other fallback implementer, and **Claude Opus** (effort high) runs only when you name it.
+- **Antigravity (agy)** reviews every PR and posts a comment (APPROVE → ready for review, otherwise draft); it can also implement on request.
+- With auto-merge on, a PR that passes every gate is merged and cleaned up without you; the rest stop and wait for you. **Claude Sonnet** is the other fallback implementer, and **Claude Opus** (effort high) runs only when you name it.
 
 Nothing is added to the project's git history. Everything the workflow keeps lives outside the repo:
 
@@ -69,7 +70,16 @@ agy's trust does not cover subfolders, so `agy-launch.sh` adds each issue worktr
 | `PR #X 有 comment` | Claude turns your review comments into a fix brief for the same implementer |
 
 If the implementer (agy or Codex) hits its usage limit, Claude stops and asks: the other implementer, Claude Sonnet, Claude Opus, or wait.
-You merge PRs yourself; the plugin's permissions deny `gh pr merge`, force pushes, `hc server *` and `hc send --force`.
+You approve the plan: before a dispatch, Claude lists each issue's worker and model unless you named them, and waits for your OK. Moving an issue to a stronger worker or model (agy → Codex, Codex → Opus, …) also waits for you.
+
+### Auto-merge
+
+Off by default. With `RW_AUTO_MERGE=true` in `config.sh`, the issue Claude runs `auto-merge.sh` after the review, and it merges only when every gate holds:
+CI (or host verify) passed, agy approved, the PR head is the reviewed commit, no conflict, the issue is not labelled `ai:human-review`, and no changed file matches `RW_HUMAN_REVIEW`.
+Claude also checks the change stays inside the issue's Scope. Anything else stops with the reasons and waits for you; architecture PRs (label `ai:human-review` at planning, or a `RW_HUMAN_REVIEW` path) are always yours to merge.
+Manual-verification items of merged PRs collect as comments on one open issue labelled `ai:verify` (「待人工驗證」).
+
+The plugin's permissions deny `gh pr merge` (only `auto-merge.sh` merges, after its checks), force pushes, `hc server *` and `hc send --force`.
 Claude starts terminals only through `hc-spawn.sh` (which accepts only the workflow's own programs) and talks to them only through `hc-tell.sh`; raw `hc run` and `hc send` are not allowed, since they could run any command.
 
 ## Per-project verify

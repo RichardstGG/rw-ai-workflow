@@ -18,6 +18,7 @@ rw_load() {
   RW_BASE=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)
   RW_BASE=${RW_BASE:-main}
   RW_CODEX_NETWORK=false; RW_WRITABLE_ROOTS=(); RW_READ_ROOTS=(); RW_VERIFY=host
+  RW_AUTO_MERGE=false; RW_HUMAN_REVIEW=('.github/*' 'AGENTS.md' 'CLAUDE.md')
   if [ -f "$RW_PROJECT/config.sh" ]; then . "$RW_PROJECT/config.sh"; fi
 }
 

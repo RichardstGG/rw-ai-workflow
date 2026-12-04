@@ -7,6 +7,12 @@ RW_BASE=__BASE__                 # base branch for worktrees and PRs
 # ci = only quick checks here (quick-check.sh), then push and wait for the PR's CI (ci-wait.sh). Use ci once CI covers verify.sh.
 RW_VERIFY=host
 
+# Auto-merge (auto-merge.sh): true merges a PR once CI passed, agy approved, and no gate below stopped it.
+RW_AUTO_MERGE=false
+# Changed files matching these bash globs (* crosses /) always wait for a human review; add architecture docs,
+# dependency manifests and lockfiles, signing/release config, migrations.
+RW_HUMAN_REVIEW=('.github/*' 'AGENTS.md' 'CLAUDE.md')
+
 # Codex worker sandbox (written to each worktree's .codex/config.toml)
 RW_CODEX_NETWORK=false           # true if tests need a local socket or the network (e.g. flutter test)
 RW_WRITABLE_ROOTS=()             # extra dirs the worker may write, e.g. ("$HOME/.pub-cache" "$HOME/sdk/flutter")
