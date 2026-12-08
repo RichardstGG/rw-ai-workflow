@@ -2,8 +2,9 @@
 # usage: ci-wait.sh   (run inside an issue worktree, as: hc-spawn.sh N verify "bash <this dir>/ci-wait.sh")
 # Waits for CI on the issue's PR (PR= in task state) at the pushed HEAD.
 # No check shows up within RW_CI_GRACE seconds (default 180) -> passed: the workflows' paths filters skipped this change.
-# A failed check: the failed jobs' logs go to <logs>/issue-N/ci-failed.log, and the script prints that path.
-# exit: 0 every check passed, or none ran | 1 a check failed, or the PR head is not HEAD | 64 no PR recorded
+# After --watch every check must be pass or skipping. Otherwise <logs>/issue-N/ci-failed.log gets the failed jobs' logs
+# and the cancelled or unfinished checks, and the script prints that path.
+# exit: 0 every check passed or skipped, or none ran | 1 a check failed, was cancelled or is unfinished, or the PR head is not HEAD | 64 no PR recorded
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"; rw_load
 n=$(rw_issue)
@@ -20,13 +21,20 @@ while :; do
   fi
   sleep 10; t=$((t + 10))
 done
-if gh pr checks "$pr" --watch --interval 30; then echo "CI OK"; exit 0; fi
+# --watch's exit code alone let a cancelled check pass (#18): judge every check's bucket afterwards
+gh pr checks "$pr" --watch --interval 30 || true
+bad=$(gh pr checks "$pr" --json bucket,name,link -q '.[] | select(.bucket | IN("pass","skipping") | not) | "\(.bucket)\t\(.name)\t\(.link)"')
+if [ -z "$bad" ]; then echo "CI OK"; exit 0; fi
 log=$(rw_log_dir "$n")/ci-failed.log; : > "$log"
-gh pr checks "$pr" --json bucket,name,link -q '.[] | select(.bucket == "fail") | "\(.name)\t\(.link)"' |
-while IFS=$'\t' read -r name link; do
-  if [[ $link =~ /actions/runs/([0-9]+) ]]; then
-    echo "=== $name" >> "$log"; gh run view "${BASH_REMATCH[1]}" --repo "$RW_SLUG" --log-failed >> "$log" 2>&1 || true
-  else echo "=== $name $link (not a GitHub Actions run; open the link)" >> "$log"; fi
-done
-echo "CI FAILED: failed job logs in $log"; tail -n 60 "$log"
+while IFS=$'\t' read -r bucket name link; do
+  case $bucket in
+    fail)
+      if [[ $link =~ /actions/runs/([0-9]+) ]]; then
+        echo "=== $name" >> "$log"; gh run view "${BASH_REMATCH[1]}" --repo "$RW_SLUG" --log-failed >> "$log" 2>&1 || true
+      else echo "=== $name $link (not a GitHub Actions run; open the link)" >> "$log"; fi ;;
+    cancel) echo "=== $name cancelled, needs a rerun: $link" >> "$log" ;;
+    *) echo "=== $name not finished ($bucket): $link" >> "$log" ;;
+  esac
+done <<<"$bad"
+echo "CI FAILED: details in $log"; tail -n 60 "$log"
 exit 1
