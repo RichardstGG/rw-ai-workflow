@@ -9,7 +9,8 @@
 #   issue "claude --model sonnet" or "claude --model opus --effort high" | work, review: an rw-* hc template | verify "bash <this dir>/verify.sh" or "bash <this dir>/ci-wait.sh"
 # TASK_FILE's content becomes the launch task (the agent's first message).
 # Labels: rw_repo, rw_issue, rw_role, rw_agent. Task state gets TERM_<ROLE>=<name> (and WORKER for work).
-# exit: 0 started | 1 hc run failed or the task was not delivered (state untouched) | 64 usage
+# Codex and agy programs go through preflight.sh first, so a known startup problem is reported before a terminal exists.
+# exit: 0 started | 1 preflight or hc run failed or the task was not delivered (state untouched) | 64 usage
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"; rw_load
 usage() { echo "usage: hc-spawn.sh N issue|work|verify|review PROGRAM [TASK_FILE]${1:+ ($1)}" >&2; exit 64; }
@@ -33,6 +34,11 @@ case "$role" in
     args+=(--cwd "$wt")
     if [ "$role" = verify ]; then args+=(--no-notify); fi ;;
   *) usage "unknown role $role" ;;
+esac
+wm=$(WORK_MODEL=; if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "$WORK_MODEL")
+case "$prog" in
+  rw-codex) "$(dirname "$0")/preflight.sh" codex "$wm" >&2 || exit 1 ;;
+  rw-agy-*) "$(dirname "$0")/preflight.sh" agy >&2 || exit 1 ;;
 esac
 if [ -n "$task" ]; then argv+=("$(cat "$task")"); fi
 out=$(hc run --name "$name" "${args[@]}" "${argv[@]}") || exit 1

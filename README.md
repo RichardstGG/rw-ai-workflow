@@ -1,6 +1,6 @@
 # rw-ai-workflow
 
-**Version:** 0.4.1
+**Version:** 0.5.0
 
 A Claude Code plugin for a three-agent workflow on GitHub issues, with every agent running as a herdr core (`hc`) terminal:
 
@@ -77,10 +77,18 @@ You approve the plan: before a dispatch, Claude lists each issue's worker and mo
 Off by default. With `RW_AUTO_MERGE=true` in `config.sh`, the issue Claude runs `auto-merge.sh` after the review, and it merges only when every gate holds:
 CI (or host verify) passed, agy approved, the PR head is the reviewed commit, no conflict, the issue is not labelled `ai:human-review`, and no changed file matches `RW_HUMAN_REVIEW`.
 Claude also checks the change stays inside the issue's Scope. Anything else stops with the reasons and waits for you; architecture PRs (label `ai:human-review` at planning, or a `RW_HUMAN_REVIEW` path) are always yours to merge.
+Claude Code's auto mode ignores allow rules that start with a wildcard, so its classifier judges each `auto-merge.sh` call and sometimes blocks it. `setup.sh --allow-auto-merge` (ai-setup asks you first) allows that one script by its full path; a blocked call is reported as such, not as a failed gate.
 Manual-verification items of merged PRs collect as comments on one open issue labelled `ai:verify` (「待人工驗證」).
 
 The plugin's permissions deny `gh pr merge` (only `auto-merge.sh` merges, after its checks), force pushes, `hc server *` and `hc send --force`.
 Claude starts terminals only through `hc-spawn.sh` (which accepts only the workflow's own programs) and talks to them only through `hc-tell.sh`; raw `hc run` and `hc send` are not allowed, since they could run any command.
+
+### Before a worker starts
+
+`hc-spawn.sh` runs `preflight.sh` first, in the hc server's environment: `codex`/`agy` on PATH, the Codex model available to your account, agy set up and signed in. All problems are listed at once and no terminal is started.
+Codex workers start without the update check and without your hooks (`RW_CODEX_HOOKS=true` loads them); `~/.codex/config.toml` is not changed.
+agy's web search is refused without a prompt; `RW_AGY_SEARCH=true` approves it (`search_web` only).
+If a prompt still swallows the task, answer it and Claude resends the task to the same worker with `hc-resend.sh`.
 
 ## Per-project verify
 

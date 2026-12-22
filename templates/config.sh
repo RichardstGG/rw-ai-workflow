@@ -15,9 +15,12 @@ RW_HUMAN_REVIEW=('.github/*' 'AGENTS.md' 'CLAUDE.md')
 
 # Codex worker sandbox (written to each worktree's .codex/config.toml)
 RW_CODEX_NETWORK=false           # true if tests need a local socket or the network (e.g. flutter test)
+RW_CODEX_HOOKS=false             # true loads your Codex hooks in the worker (trust them in codex first, or it stops at a prompt)
 RW_WRITABLE_ROOTS=()             # extra dirs the worker may write, e.g. ("$HOME/.pub-cache" "$HOME/sdk/flutter")
 
 # Antigravity worker: extra dirs it may read (not write), e.g. package caches to check library APIs
 RW_READ_ROOTS=()
+# Antigravity worker and reviewer: true lets them search the web without asking (only search_web, nothing else)
+RW_AGY_SEARCH=false
 
 # Model and effort live in the hc templates' command lines (~/.config/herdr-core/templates/rw-*.md)

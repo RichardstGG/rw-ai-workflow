@@ -9,6 +9,7 @@ description: Prepare a repo (or a new machine) for the rw-ai-workflow ai-run flo
 - `git rev-parse --show-toplevel`、`git remote get-url origin`
 - `hc server status`（herdr core 要在跑；所有 agent 都是 hc 的終端機）、`codex --version`、`codex login status`、`gh auth status`
 - 可選：`agy --version`（review 與 agy work 需要）
+- `$S/preflight.sh codex`、有裝 agy 再跑 `$S/preflight.sh agy`：用 hc 的環境（不讀 `.bashrc`）檢查 PATH、Codex 模型、agy 的首次設定與登入，一次列出所有問題；轉給使用者處理，不自行更換模型。派工時 `hc-spawn.sh` 會再檢查一次
 - `gh repo view --repo <repo> --json defaultBranchRef,hasIssuesEnabled`
 必要項目不符就停下來說明；Issues 未啟用要請使用者去 Settings 打開。可選工具沒裝只要告知會少哪個功能。
 
@@ -32,7 +33,11 @@ hc server 沒在跑時 setup 會以 1 結束：請使用者 `hc server start`。
 另外提醒使用者：claude 第一次在新的 worktree 啟動時會問要不要信任資料夾，終端機會停在 blocked，要 attach 進去選擇。claude 信任上層資料夾就涵蓋子資料夾，所以可以先在 `~/worktree` 跑一次 `claude` 並選信任。agy 不用處理：`agy-launch.sh` 會自動把該 issue 的 worktree 加進 agy 的 `trustedWorkspaces`，cleanup 時再移除。
 
 ## 3. 專案專屬設定
-- 編輯 `~/automation/projects/<owner>__<repo>/config.sh`：base branch、Codex sandbox 要不要網路、要額外寫入的目錄（SDK、套件快取）、agy 要額外讀取的目錄、`RW_VERIFY`（預設 `host`：issue 完成後在 host 跑完整 verify；repo 的 PR 已有 CI 而且涵蓋 verify 的內容時可設 `ci`，host 只做輕量檢查，改等 PR 的 CI）、`RW_AUTO_MERGE`（預設 `false`；`true` 時 CI 通過、agy APPROVE、沒碰到人工審查清單的 PR 會自動 merge）與 `RW_HUMAN_REVIEW`（一律要使用者審的路徑：架構文件、依賴清單與 lockfile、簽章／發版設定、migration）。agy 的 model 寫在 `~/.config/herdr-core/templates/rw-agy-*.md` 的 `command` 裡（重跑 setup 會覆蓋，覆蓋前會備份）；Codex 的 model 與 effort 寫在 `~/.codex/config.toml`（`codex-launch.sh` 不接受參數）；實作的模型通常由 ai-run 依 issue 決定（task-state 的 `WORK_MODEL`），template 只是預設。依專案工具鏈判斷，把設定與理由告訴使用者。
+- 編輯 `~/automation/projects/<owner>__<repo>/config.sh`：base branch、Codex sandbox 要不要網路、要額外寫入的目錄（SDK、套件快取）、agy 要額外讀取的目錄、`RW_VERIFY`（預設 `host`：issue 完成後在 host 跑完整 verify；repo 的 PR 已有 CI 而且涵蓋 verify 的內容時可設 `ci`，host 只做輕量檢查，改等 PR 的 CI）、`RW_AUTO_MERGE`（預設 `false`；`true` 時 CI 通過、agy APPROVE、沒碰到人工審查清單的 PR 會自動 merge）與 `RW_HUMAN_REVIEW`（一律要使用者審的路徑：架構文件、依賴清單與 lockfile、簽章／發版設定、migration）、`RW_CODEX_HOOKS`（預設 `false`：worker 不載入 Codex hooks，不影響使用者平常的 Codex）、`RW_AGY_SEARCH`（預設 `false`：agy 的網路搜尋直接拒絕、不詢問；**問使用者**要不要開，`true` 只開放 `search_web`）。agy 的 model 寫在 `~/.config/herdr-core/templates/rw-agy-*.md` 的 `command` 裡（重跑 setup 會覆蓋，覆蓋前會備份）；Codex 的 model 與 effort 寫在 `~/.codex/config.toml`（`codex-launch.sh` 不接受參數）；實作的模型通常由 ai-run 依 issue 決定（task-state 的 `WORK_MODEL`），template 只是預設。依專案工具鏈判斷，把設定與理由告訴使用者。
+- 使用者要開 `RW_AUTO_MERGE=true` 時：
+  - 問使用者哪些是核心文件，寫進 `RW_HUMAN_REVIEW`。
+  - 檢查 `AGENTS.md`／`CLAUDE.md` 有沒有相反的規定（例如「PR 一律由 maintainer 合併」），有就提醒使用者，由使用者決定怎麼改。
+  - 說明並取得明確同意後才跑 `$S/setup.sh --allow-auto-merge`：Claude Code 的 auto mode 會忽略以萬用字元開頭的 allow 規則，所以 `auto-merge.sh` 平常由分類器判斷，時好時壞；這個選項用完整路徑放行這一支腳本（條件檢查都在腳本裡），`gh pr merge` 仍然禁止。同意一次即可，plugin 更新後重跑 `$S/setup.sh` 會自動換成新路徑。
 - verify 腳本：repo 已有 `scripts/ai/verify.sh` 就沿用；沒有就參考 CI 設定寫一份 `~/automation/projects/<owner>__<repo>/verify.sh`：
   - 鏡像 CI 中 Linux 能跑的子集，不比 CI 嚴；從 repo 根目錄執行（`$S/verify.sh` 會先 cd 過去）。
   - 支援 `--sandbox`：需要 socket／D-Bus／網路的步驟在 sandbox 模式下跳過，印出 `ENV_LIMITED: skipped <step>`。

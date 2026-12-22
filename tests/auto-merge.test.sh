@@ -75,4 +75,10 @@ check_has "verify: then comments on it" "$(cat "$STUB_LOG")" "gh issue comment 9
 (cd "$wt" && "$S/task-state.sh" 7 PR= >/dev/null); VIEW=$good am
 check "no PR recorded: usage error" "$code" 64
 
+"$S/task-state.sh" 7 PR=$pr WORKTREE="$wt" >/dev/null; : > "$STUB_LOG"
+code=0; (cd "$repo" && VIEW=$good "$S/auto-merge.sh" 7 --verify "$T/verify.md" >/dev/null 2>&1) || code=$?
+check "with N, from the main checkout: merged" "$code $(grep -c '^gh pr merge' "$STUB_LOG")" "0 1"
+code=0; (cd "$repo" && "$S/auto-merge.sh" 8 >/dev/null 2>&1) || code=$?
+check "with N, no worktree: usage error" "$code" 64
+
 finish

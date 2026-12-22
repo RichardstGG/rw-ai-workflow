@@ -18,6 +18,7 @@ rw_load() {
   RW_BASE=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)
   RW_BASE=${RW_BASE:-main}
   RW_CODEX_NETWORK=false; RW_WRITABLE_ROOTS=(); RW_READ_ROOTS=(); RW_VERIFY=host
+  RW_CODEX_HOOKS=false; RW_AGY_SEARCH=false
   RW_AUTO_MERGE=false; RW_HUMAN_REVIEW=('.github/*' 'AGENTS.md' 'CLAUDE.md')
   if [ -f "$RW_PROJECT/config.sh" ]; then . "$RW_PROJECT/config.sh"; fi
 }
@@ -46,6 +47,13 @@ rw_issue() { local n; n=$(basename "$(git rev-parse --show-toplevel)"); echo "${
 rw_work_model() {
   local n; n=$(rw_issue)
   ( WORK_MODEL=; if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "${WORK_MODEL:-}" )
+}
+
+# rw_timeout SECS CMD...: run CMD, end it after SECS (exit 124). python3 because macOS has no `timeout`.
+rw_timeout() {
+  python3 -c 'import subprocess, sys
+try: sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired: sys.exit(124)' "$@"
 }
 
 # rw_agy_trust add|rm DIR: add DIR to (or drop it from) agy's trustedWorkspaces, keeping every other setting.

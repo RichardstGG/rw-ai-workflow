@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# usage: setup.sh   (run inside the project's main checkout) -- idempotent; writes nothing that git tracks:
+# usage: setup.sh [--allow-auto-merge]   (run inside the project's main checkout) -- idempotent; writes nothing that git tracks:
 #   $RW_HOME/{logs,task-state,projects}/<owner>__<repo>, $RW_WORKTREES, a config.sh template,
 #   .git/info/exclude entries, Claude permissions in .claude/settings.local.json, Codex trust for the repo,
 #   and the rw-* hc templates in ~/.config/herdr-core/templates (rerun after a plugin update: they hold its scripts path).
-# exit: 0 ok | 1 hc server not running
+# --allow-auto-merge (only with the user's OK): also allows this version's auto-merge.sh by its full path. Claude Code's auto
+#   mode drops allow rules that start with a wildcard, so without it the classifier judges, and sometimes blocks, each merge.
+#   A later run without the flag moves that rule to the current path; `gh pr merge` itself stays denied.
+# exit: 0 ok | 1 hc server not running | 64 usage
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); T=$here/../templates
 . "$here/lib.sh"; rw_load
+am=${1:-}; [ $# -eq 0 ] || [ "$*" = --allow-auto-merge ] || { echo "usage: setup.sh [--allow-auto-merge]" >&2; exit 64; }
 hc server status >/dev/null 2>&1 || { echo "hc server is not running; start it with: hc server start" >&2; exit 1; }
 cd "$RW_MAIN"
 mkdir -p "$RW_PROJECT" "$RW_STATE" "$RW_LOGS" "$RW_WORKTREES"
@@ -21,14 +25,18 @@ done
 
 # Claude permissions: merge (never remove the user's own rules)
 mkdir -p .claude
-python3 - "$T/settings.local.json" "$RW_SLUG" .claude/settings.local.json <<'P'
-import json, os, sys
-tpl, slug, p = sys.argv[1:]
+python3 - "$T/settings.local.json" "$RW_SLUG" .claude/settings.local.json "$here/auto-merge.sh" "$am" <<'P'
+import json, os, re, sys
+tpl, slug, p, merge, flag = sys.argv[1:]
 new = json.loads(open(tpl).read().replace("__REPO__", slug))
 old = json.load(open(p)) if os.path.exists(p) else {}
 perm = old.setdefault("permissions", {})
 for k in ("allow", "deny"):
     perm[k] = list(dict.fromkeys(perm.get(k, []) + new["permissions"][k]))
+old_rule = re.compile(r"Bash\(/[^*]*/rw-ai-workflow/[^*]*/scripts/auto-merge\.sh \*\)")
+kept = [r for r in perm["allow"] if not old_rule.fullmatch(r)]
+if flag or len(kept) < len(perm["allow"]):
+    perm["allow"] = [r for r in kept if r != f"Bash({merge} *)"] + [f"Bash({merge} *)"]
 json.dump(old, open(p, "w"), indent=2, ensure_ascii=False); open(p, "a").write("\n")
 P
 python3 -m json.tool .claude/settings.local.json >/dev/null
