@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: auto-merge.sh [--verify FILE]   (run inside the issue worktree, after the agy review)
+# usage: auto-merge.sh [N] [--verify FILE]   (after the agy review; inside the issue worktree, or anywhere in the repo with N)
 # Merges the issue's PR (PR= in task state) only when every gate holds; otherwise merges nothing and lists each failure.
 # Gates: RW_AUTO_MERGE=true; issue not labelled ai:human-review; no changed file matches RW_HUMAN_REVIEW (bash globs, * crosses /);
 #   the last VERDICT in the agy review is APPROVE; no PR check failed or is still running (no checks at all is fine);
@@ -9,11 +9,16 @@
 # exit: 0 merged | 2 a gate failed (nothing merged) | 64 usage, or no PR in task state
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"; rw_load
+if [[ ${1:-} =~ ^[0-9]+$ ]]; then
+  wt=$(if [ -f "$RW_STATE/issue-$1.env" ]; then . "$RW_STATE/issue-$1.env"; fi; echo "${WORKTREE:-}")
+  [ -d "$wt" ] || { echo "no worktree recorded for issue $1" >&2; exit 64; }
+  cd "$wt"; shift
+fi
 verify=
 case "${1:-}" in
-  --verify) verify=${2:-}; [ -f "$verify" ] || { echo "usage: auto-merge.sh [--verify FILE] (no file: $verify)" >&2; exit 64; } ;;
+  --verify) verify=${2:-}; [ -f "$verify" ] || { echo "usage: auto-merge.sh [N] [--verify FILE] (no file: $verify)" >&2; exit 64; } ;;
   "") ;;
-  *) echo "usage: auto-merge.sh [--verify FILE]" >&2; exit 64 ;;
+  *) echo "usage: auto-merge.sh [N] [--verify FILE]" >&2; exit 64 ;;
 esac
 n=$(rw_issue)
 pr=$( PR=; if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "${PR:-}" )

@@ -41,4 +41,15 @@ check_lacks "no raw hc send (bypasses deny)" "$allow" "Bash(hc send"
 check "exclude entries" "$(grep -v '^#' .git/info/exclude)" "$(printf '.tmp/\n.codex/\n.claude/settings.local.json')"
 check_lacks "config template: no CODEX_MODEL" "$(cat "$HOME/automation/projects/alice__RoadScope/config.sh")" "CODEX_MODEL"
 
+rules() { python3 -c 'import json,sys; print("\n".join(r for r in json.load(open(sys.argv[1]))["permissions"]["allow"] if "/auto-merge.sh" in r))' "$p"; }
+check "auto-merge not allowed by default" "$(rules)" ""
+"$S/setup.sh" --allow-auto-merge >/dev/null
+check "--allow-auto-merge: full path, no leading wildcard" "$(rules)" "Bash($S/auto-merge.sh *)"
+sed -i.bak "s#Bash($S/auto-merge.sh#Bash(/x/rw-ai-workflow/rw-ai-workflow/0.1.0/scripts/auto-merge.sh#" "$p"
+run
+check "rerun after an update: consent kept, path moved" "$(rules)" "Bash($S/auto-merge.sh *)"
+check_has "gh pr merge still denied" "$(cat "$p")" "Bash(gh pr merge *)"
+code=0; "$S/setup.sh" --bogus >/dev/null 2>&1 || code=$?
+check "unknown option: exit 64" "$code" 64
+
 finish

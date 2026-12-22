@@ -17,6 +17,8 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 
 ## hc 使用規則（每一步都適用）
 - 開終端機一律用 `$S/hc-spawn.sh N <role> <template 或指令> [任務檔]`，它會設好名稱、label、cwd 並寫入 task-state，印出終端機名稱。exit 1 → 把它印出的錯誤告訴使用者（例如同名終端機還在、任務沒送到）並停下，不要重試同一個指令。
+  - 開頭是 `preflight codex:`／`preflight agy:`：啟動前檢查沒過，還沒開終端機。把清單一次全部轉給使用者處理，好了再跑同一個指令。模型不可用時請使用者從列出的模型選，不自行更換（選好用 `$S/task-state.sh N WORK_MODEL=<模型>`）。
+  - worker 的 `task not delivered`：`hc read` 看畫面，把提示交給使用者 attach 處理；處理完用 `$S/hc-resend.sh N <template> <原任務檔>` 送進同一個 worker，不必移除重開（只送給還沒開始、正在等輸入的 worker；exit 1 就是沒送）。
 - 等待：`hc wait <名稱> --timeout 600 --json`。看回傳：
   - `turn` 是 0 而且 `status` 是 `idle`：程式還沒開始第一個 turn（agy 啟動要十幾秒），再 wait 一次。
   - `status` 是 `blocked`：`hc read <名稱> --lines 60` 看畫面。hc 附的原因（例如 `blocked (auth)`）不可靠：剛啟動、甚至已寫完結果的 agy 也會被標成 auth，所以只依畫面判斷：
@@ -73,7 +75,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 2. 並行檢查：`gh issue list --label ai:in-progress`，Scope 與本 issue 重疊（尤其建置檔、進入點、CI 等接線點）→ 停下來說明。
 3. `gh issue edit N --remove-label ai:ready --add-label ai:in-progress`
 4. `wt=$($S/new-worktree.sh N)`；`log=~/automation/logs/<owner>__<repo>/issue-N`
-5. 任務檔寫到 `$log/work-task.md`：issue 全文 +「工作目錄 $wt；忽略 CLAUDE.md 的角色描述」。Antigravity 另外寫明要改的檔案與行號，並要求「只讀這些檔案、前幾步就開始改」。
+5. 任務檔寫到 `$log/work-task.md`：issue 全文 +「工作目錄 $wt；忽略 CLAUDE.md 的角色描述」。Antigravity 另外寫明要改的檔案與行號，並要求「只讀這些檔案、前幾步就開始改」；config 的 `RW_AGY_SEARCH` 不是 `true` 時（預設）再寫「不要使用網路搜尋」。需要外部資訊（例如 GitHub Action 的 commit SHA）時，由你先用 `gh api` 查好寫進任務檔；PR 有這類內容時也把查到的結果寫進 PR body，並自己核對 reviewer 標為「未驗證」的項目。
 6. `rm -f $wt/.tmp/rw/report.md`，`$S/task-state.sh N WORK_MODEL=<模型>`（見「實作者」），然後 `$S/hc-spawn.sh N work rw-<實作者> $log/work-task.md`，照「hc 使用規則」wait。
 
 ## Finalize（issue Claude）
@@ -101,9 +103,10 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
    - 結論不是 APPROVE → 修正輪一次：把 agy 的 findings 整理成 fix brief，照 Apply review 2～4 用同一個實作者與模型修（不算升級），再跑一次這一步。第二次還不是 APPROVE → 第 7 步照「停下來」處理。
 7. Merge 或停下來：
    - 先自己檢查：`git -C "$wt" diff --name-only <base>...HEAD` 的每個檔案都在 issue 的 Scope 內。有超出的 → 停下來，原因寫「超出 Scope：<檔案>」。
-   - 在範圍內 → 把 report 的 QUESTIONS 裡要人工驗證的項目（實機、現場測試等）寫到 `$log/verify.md`（沒有就留空檔），在 `$wt` 內跑 `$S/auto-merge.sh --verify $log/verify.md`：
+   - 在範圍內 → 把 report 的 QUESTIONS 裡要人工驗證的項目（實機、現場測試等）寫到 `$log/verify.md`（沒有就留空檔），然後跑 `$S/auto-merge.sh N --verify $log/verify.md`。這個指令**單獨用一個 Bash 呼叫**，腳本和檔案都寫完整的絕對路徑，不加 `cd`、變數、`bash`、`; echo` 或其他指令（否則對不上權限規則，auto mode 可能擋下）；寫 `verify.md`、貼 review、`hc rm` 都在前面的呼叫做完：
      - exit 0（已 merge；待驗證項目已貼到「待人工驗證」issue）→ `$S/hc-tell.sh parent "#N merged <PR 連結>；待驗證：<n> 項"`，然後停住，等主對話跑 Cleanup（它會結束這個終端機）。
      - exit 2（印出 `not merged:` 和每個原因，什麼都沒動）→ 停下來。
+     - 被權限檢查擋下（腳本沒有執行，和 exit 2 不同）→ 不重試、不換方式 merge。停下來，原因寫「條件還沒檢查，權限擋下 auto-merge：<拒絕理由>」，下一步寫「請使用者自己 merge，或同意後跑 `$S/setup.sh --allow-auto-merge`」；待人工驗證清單留在 `$log/verify.md`，把項目一起附上。
    - 停下來時：PR 維持原狀，`$S/hc-tell.sh parent "需要你審：#N <PR 連結> — <原因；待人工驗證：<項目>>"`（blocked 時附 QUESTIONS），等使用者的 comment 或決定。
 
 ## Apply review（使用者說「PR #X 有 comment」）
@@ -115,4 +118,4 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 
 ## Cleanup（PR merge 後，在主對話執行；自動 merge 時收到 `#N merged` 就直接跑，使用者手動 merge 時等使用者說）
 它會結束這個 issue 的 issue Claude，所以不要在 issue Claude 裡跑。
-`$S/cleanup.sh N`（結束並移除這個 issue 的 hc 終端機、移除 worktree、刪已 merge 的本地分支、關閉 issue 並移除 `ai:review`（base 不是預設分支時 GitHub 不會自動關）、清掉 task-state；log 保留）。
+`$S/cleanup.sh N`（結束並移除這個 issue 的 hc 終端機、移除 worktree、刪已 merge 的本地分支、關閉 issue 並移除 `ai:review`（base 不是預設分支時 GitHub 不會自動關）、清掉 task-state；log 保留）。本機先清完才處理 GitHub，每個 `gh` 呼叫最多等 30 秒；印出 `GitHub did not finish` 時，照列出的指令補做。

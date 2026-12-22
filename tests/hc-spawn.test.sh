@@ -4,6 +4,7 @@ repo=$(mkrepo alice RoadScope); cd "$repo"
 state=$HOME/automation/task-state/alice__RoadScope/issue-101.env
 echo "Implement issue 101" > "$T/task.md"
 export HC_RUN_OUT='{"first_message":{"sent":true}}'
+mkdir -p "$HOME/.gemini/antigravity-cli/cache"; echo '{"onboardingComplete": true}' > "$HOME/.gemini/antigravity-cli/cache/onboarding.json"
 last_run() { grep '^hc run ' "$STUB_LOG" | tail -1; }
 
 out=$("$S/hc-spawn.sh" 101 issue "claude --model sonnet" "$T/task.md")
@@ -100,5 +101,12 @@ done
 out=$(HC_RUN_OUT='{"address":"t9"}' "$S/hc-spawn.sh" 101 review rw-agy-review-lite)
 check "review template allowed" "$out" roadscope-101-review
 check_has "missing first_message: records the terminal" "$(cat "$state")" "TERM_REVIEW=roadscope-101-review"
+
+# preflight problems stop the launch before any terminal exists
+: > "$STUB_LOG"; code=0
+HC_EXEC_RC=1 "$S/hc-spawn.sh" 101 work rw-codex "$T/task.md" >/dev/null 2>"$T/err" || code=$?
+check "preflight fails: exit 1" "$code" 1
+check_has "preflight fails: says why" "$(cat "$T/err")" "codex is not on the hc server's PATH"
+check "preflight fails: no hc run" "$(grep -c '^hc run' "$STUB_LOG" || true)" 0
 
 finish

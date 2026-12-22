@@ -39,4 +39,25 @@ check "unmerged: exit 1" "$code" 1
 check_lacks "unmerged: terminals untouched" "$(cat "$STUB_LOG")" "hc kill"
 check "unmerged: worktree kept" "$([ -d "$T/wt103" ] && echo yes || echo no)" yes
 
+# gh double whose answers depend on the subcommand; HANG names the one that never answers
+mkdir -p "$T/bin"; cat > "$T/bin/gh" <<'GH'
+#!/usr/bin/env bash
+echo "gh $*" >> "$STUB_LOG"
+[ "$2" != "${HANG:-}" ] || exec sleep 20
+if [ "$2" = view ]; then echo "$STATE"; fi
+GH
+chmod +x "$T/bin/gh"; export PATH="$T/bin:$PATH" HC_LS_OUT='{"terminals":[]}'
+clean() { git branch "ai/issue-$1"; "$S/task-state.sh" "$1" WORKER=x >/dev/null; : > "$STUB_LOG"; code=0; out=$("$S/cleanup.sh" "$1" 2>&1) || code=$?; log=$(cat "$STUB_LOG"); }
+STATE=CLOSED clean 105
+check_lacks "already closed: no close request" "$log" "issue close"
+check_has "already closed: label still dropped" "$log" "--remove-label ai:review"
+check_lacks "already closed: nothing left to do" "$out" "by hand"
+SECONDS=0; STATE=OPEN HANG=close RW_GH_TIMEOUT=1 clean 106
+check "gh hangs: ends within the limit" "$((SECONDS < 15))" 1
+check "gh hangs: exit 0" "$code" 0
+check "gh hangs: state removed" "$([ -e "$(dirname "$state")/issue-106.env" ] && echo yes || echo no)" no
+check_has "gh hangs: says what to run" "$out" "gh issue close 106 --repo alice/RoadScope"
+check_has "gh hangs: label handled separately" "$log" "issue edit 106"
+check_lacks "gh hangs: label is not left to do" "$out" "gh issue edit"
+
 finish

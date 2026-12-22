@@ -68,4 +68,23 @@ check_has "trust: other settings kept" "$(cat "$agyset")" '"theme": "x"'
 launch bogus
 check "unknown mode: exit 64" "$code" 64
 
+# web search: a hook decides, never a prompt
+decision() { python3 -c 'import json,subprocess,sys; h=json.load(open(sys.argv[1]))["rw-search"]["PreToolUse"][0]; print(h["matcher"], json.loads(subprocess.check_output(h["hooks"][0]["command"], shell=True))["decision"])' "$1/.agents/hooks.json"; }
+hk=$HOME/automation/agy-hooks
+launch work
+check_has "search off: hook folder added" "$log" "--add-dir $hk/deny"
+check_has "search off: hook folder read-only" "$log" "write_file($hk/deny)"
+check "search off: hook denies search_web" "$(decision "$hk/deny")" "search_web deny"
+launch review
+check_has "search off: review has the hook" "$log" "--add-dir $hk/deny"
+check_has "search off: review prompt says so" "$log" "Do not use web search"
+echo RW_AGY_SEARCH=true >> "$HOME/automation/projects/alice__RoadScope/config.sh"
+launch review
+check_has "search on: approving hook" "$log" "--add-dir $hk/auto_approve"
+check "search on: hook approves search_web" "$(decision "$hk/auto_approve")" "search_web auto_approve"
+check_lacks "search on: prompt does not forbid it" "$log" "Do not use web search"
+: > "$STUB_LOG"; echo y > "$wt2/b.txt"; git -C "$wt2" add b.txt; git -C "$wt2" commit -q -m b
+(cd "$wt2" && "$S/agy-launch.sh" review >/dev/null 2>&1)
+check_has "issue worktree: every folder trusted for the session" "$(cat "$STUB_LOG")" "\"trustedWorkspaces\": [\"$wt2\", \"$hk/auto_approve\", \"$HOME/automation/logs/alice__RoadScope/issue-8\"]"
+
 finish
