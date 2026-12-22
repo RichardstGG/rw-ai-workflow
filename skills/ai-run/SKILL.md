@@ -89,7 +89,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
    body：🤖 標記、`Closes #N`、`Worker: Codex`／`Worker: Antigravity`／`Worker: Claude Sonnet`／`Worker: Claude Opus`（附模型；agy 失敗兩次後改派的寫明）、SUMMARY、TESTS、ENV_LIMITED 與 QUESTIONS（待人工驗證的項目）。`$S/task-state.sh N PR=<url>`。CI 模式的 TESTS 寫「CI」，第 4a 步通過後不必改 body。
 4a. 只在 `VERIFY=ci`：等 CI。`$S/hc-spawn.sh N verify "bash $S/ci-wait.sh"`（從 task-state 讀 PR，等 GitHub 看到剛 push 的 commit 再 `gh pr checks --watch`），`hc wait <r>-N-verify --timeout 3600 --json`，`reason` 是 timeout 就再 wait（CI 還在跑）。看 `exit_code`：
    - 0 → CI 全部通過；push 後 3 分鐘內沒有任何 check 出現（workflow 的 paths 過濾，例如只改文件）也算通過。繼續第 5 步。
-   - 1 → `hc read <r>-N-verify --lines 80` 看摘要，失敗 job 的 log 在 `$log/ci-failed.log`（`gh run view <run> --log-failed` 的輸出）；照第 2 步的失敗規則重派。PR head 不是剛 push 的 commit 也是 exit 1：先確認 push 成功再重跑這步，不算失敗次數。
+   - 1 → `hc read <r>-N-verify --lines 80` 看摘要，失敗 job 的 log 在 `$log/ci-failed.log`（`gh run view <run> --log-failed` 的輸出）；照第 2 步的失敗規則重派。log 裡只有 `cancelled, needs a rerun`（被取消的 check）不是 worker 的錯，不重派：回報 `需要你決定：#N CI 被取消（<check>），要重跑嗎`。CI 跑到一半不要自己取消，讓它跑完。PR head 不是剛 push 的 commit 也是 exit 1：先確認 push 成功再重跑這步，不算失敗次數。
    - 64 → task-state 沒有 PR，補 `$S/task-state.sh N PR=<url>` 再重跑。
    讀完 `hc rm <r>-N-verify`。
 5. `gh issue edit N --remove-label ai:in-progress --add-label ai:review`
