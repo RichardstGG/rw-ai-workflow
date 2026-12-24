@@ -47,9 +47,11 @@ case "$mode" in
   review)
     n=$(basename "$wt"); n=${n#issue-}; log=$(rw_log_dir "$n")
     git fetch -q origin "$RW_BASE"
-    git diff "origin/$RW_BASE...HEAD" > "$log/review.diff"
+    head=$(git rev-parse HEAD)
+    git diff "origin/$RW_BASE...$head" > "$log/review.diff"
     [ -s "$log/review.diff" ] || { echo "empty diff against origin/$RW_BASE" >&2; exit 1; }
     rm -f "$log/review.md"   # a stale review must not be posted for this run
+    mkdir -p "$RW_STATE"; echo "$head" > "$RW_STATE/issue-$n.reviewed"   # auto-merge.sh needs it; outside $log, which agy may write
     model=${model:-${AGY_MODEL:-gemini-4-neon-high}}; echo "$model" > "$log/review.model"
     allow=$(python3 -c 'import json,sys; w,l=sys.argv[1:]; print(json.dumps([f"read_file({w})", f"read_file({l})", f"write_file({l})"]))' "$wt" "$log")
     web=; if [ "$search" = deny ]; then web=" Do not use web search; list anything that needs an external check as unverified."; fi

@@ -46,6 +46,7 @@ check_has "review: prompt names the review file" "$log" "-i You are reviewing"
 check_has "review: prompt says where to write" "$log" "$logs/review.md"
 check_has "review: default model" "$log" "--model gemini-4-neon-high"
 check "review: records the model" "$(cat "$logs/review.model")" gemini-4-neon-high
+check "review: records the reviewed commit" "$(cat "$HOME/automation/task-state/alice__RoadScope/issue-7.reviewed" 2>&1)" "$(git -C "$wt" rev-parse HEAD)"
 check "review: stale review removed" "$( [ -e "$logs/review.md" ] && echo kept || echo removed)" removed
 
 launch review gemini-4-neon-medium
