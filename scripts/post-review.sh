@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: post-review.sh PR_URL REVIEW_FILE [REVIEWER]   (run inside the PR's worktree)
-# Posts the reviewer's file (written by the rw-agy-review terminal) as a PR comment; the reviewer itself never touches gh.
+# Posts the reviewer's file (written by the agy reviewer) as a PR comment; the reviewer itself never touches gh.
 # Only when the last VERDICT line is APPROVE does it mark the draft PR ready for review; a missing verdict stays draft.
 # REVIEWER is the label shown in the comment; default "Antigravity review（<model>）" from review.model beside REVIEW_FILE
 #   (written by agy-launch.sh), or "Antigravity review" when that file is missing.

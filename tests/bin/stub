@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Test double for hc and gh (symlinked under those names): logs its argv to $STUB_LOG,
-# prints $<PROG>_<SUBCMD>_OUT (e.g. HC_RUN_OUT, GH_PR_OUT) and exits with $<PROG>_<SUBCMD>_RC (default 0).
+# Test double for the orca, claude, codex, agy and gh CLIs (symlinked under those names): logs its argv to $STUB_LOG,
+# prints $<PROG>_<SUBCMD>_OUT (e.g. ORCA_TERMINAL_OUT, GH_PR_OUT) and exits with $<PROG>_<SUBCMD>_RC (default 0).
 prog=$(basename "$0" | tr a-z A-Z)
 echo "$(basename "$0") $*" >> "${STUB_LOG:?}"
 sub=$(printf '%s' "${1:-}" | tr a-z- A-Z_)

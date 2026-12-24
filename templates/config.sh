@@ -23,4 +23,7 @@ RW_READ_ROOTS=()
 # Antigravity worker and reviewer: true lets them search the web without asking (only search_web, nothing else)
 RW_AGY_SEARCH=false
 
-# Model and effort live in the hc templates' command lines (~/.config/herdr-core/templates/rw-*.md)
+# Antigravity's default models: worker (an issue's own model wins) and reviewer
+#AGY_WORK_MODEL=gemini-4-neon-high
+#AGY_MODEL=gemini-4-neon-high
+# Codex's model and effort live in ~/.codex/config.toml

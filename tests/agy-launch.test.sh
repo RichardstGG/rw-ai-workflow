@@ -8,20 +8,26 @@ logs=$HOME/automation/logs/alice__RoadScope/issue-7
 launch() { : > "$STUB_LOG"; code=0; out=$(cd "$wt" && "$S/agy-launch.sh" "$@" 2>&1) || code=$?; log=$(cat "$STUB_LOG"); }
 
 launch work
+check "work, no task file: exit 1" "$code" 1
+mkdir -p "$wt/.tmp/rw"; echo do it > "$wt/.tmp/rw/task.md"; echo .tmp/ >> "$(git rev-parse --git-path info/exclude)"
+launch work
 check "work: exit 0" "$code" 0
 check_has "work: writes worktree" "$log" "write_file($wt)"
 check_has "work: reads RW_READ_ROOTS" "$log" "read_file($ro)"
 check_lacks "work: skips missing roots" "$log" "$T/missing"
-check_has "work: denies hc" "$log" "command(hc)"
+check_has "work: denies orca" "$log" "command(orca)"
 check_has "work: default model" "$log" "--model gemini-4-neon-high"
 check_has "work: sandboxed" "$log" "--sandbox"
-check_lacks "work: task comes from hc, not -i" "$log" " -i "
+check_has "work: rules and task as the first prompt" "$log" "-i ## Worker rules"
+check_has "work: scripts path filled in" "$log" "$S/verify.sh --sandbox"
+check_lacks "work: no placeholder left" "$log" "__S__"
+check_has "work: points at the task" "$log" "Your task is in .tmp/rw/task.md"
 
 (cd "$wt" && "$S/task-state.sh" 7 WORK_MODEL=gemini-4-neon-medium >/dev/null)
 launch work
 check_has "work: WORK_MODEL from task state" "$log" "--model gemini-4-neon-medium"
 launch work gemini-4-neon-xhigh
-check_has "work: WORK_MODEL beats the template's model argument" "$log" "--model gemini-4-neon-medium"
+check_has "work: WORK_MODEL beats the model argument" "$log" "--model gemini-4-neon-medium"
 (cd "$wt" && "$S/task-state.sh" 7 WORK_MODEL= >/dev/null)
 launch work gemini-4-neon-xhigh
 check_has "work: cleared WORK_MODEL falls back to the argument" "$log" "--model gemini-4-neon-xhigh"
@@ -40,7 +46,7 @@ check "review: exit 0" "$code" 0
 check_has "review: diff written outside the worktree" "$(cat "$logs/review.diff")" "a.txt"
 check_has "review: worktree is read-only" "$log" "\"deny\": [\"write_file($wt)\""
 check_has "review: log dir writable" "$log" "write_file($logs)"
-check_has "review: denies hc" "$log" "command(hc)"
+check_has "review: denies orca" "$log" "command(orca)"
 check_has "review: denies every command" "$log" "command(*)"
 check_has "review: prompt names the review file" "$log" "-i You are reviewing"
 check_has "review: prompt says where to write" "$log" "$logs/review.md"
@@ -61,7 +67,7 @@ check_has "work: AGY_WORK_MODEL overrides" "$log" "--model w-env"
 agyset=$HOME/.gemini/antigravity-cli/settings.json
 check_lacks "trust: folder outside the worktree root not trusted" "$(cat "$agyset" 2>/dev/null)" "$wt"
 mkdir -p "$(dirname "$agyset")"; echo '{"trustedWorkspaces":["/keep"],"theme":"x"}' > "$agyset"
-wt2=$HOME/worktree/alice__RoadScope/issue-8; git worktree add -q -b issue-8 "$wt2"
+wt2=$HOME/worktree/alice__RoadScope/issue-8; git worktree add -q -b issue-8 "$wt2"; mkdir -p "$wt2/.tmp/rw"; echo x > "$wt2/.tmp/rw/task.md"
 (cd "$wt2" && "$S/agy-launch.sh" work >/dev/null 2>&1); (cd "$wt2" && "$S/agy-launch.sh" work >/dev/null 2>&1)
 check "trust: worktree added once" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["trustedWorkspaces"])' "$agyset")" "['/keep', '$wt2']"
 check_has "trust: other settings kept" "$(cat "$agyset")" '"theme": "x"'

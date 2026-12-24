@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: cleanup.sh N   (run inside the main checkout, after the PR is merged)
-# Once ai/issue-N is in origin/<base>: ends and removes the issue's hc terminals (labels rw_repo + rw_issue),
+# Once ai/issue-N is in origin/<base>: closes the issue Claude's chat and every Orca terminal in the issue's worktree,
 # removes the worktree (and its agy trust entry), the local branch and the task state, then closes the issue if it is still open and drops ai:review.
 # Logs are kept. Each gh call gets 30 s ($RW_GH_TIMEOUT); what GitHub did not do is printed as commands to run by hand (still exit 0).
 # Not merged yet (or squash-merged), or the worktree or one of its submodules holds work that exists nowhere else: touches nothing and exits 1.
@@ -41,12 +41,18 @@ wt_safe() {
   done <<<"$repos"
 }
 if [ -d "$wt" ]; then wt_safe; fi   # before the terminals go
-hc ls --all --json --label "rw_repo=${RW_SLUG/\//__}" --label "rw_issue=$n" |
-  python3 -c 'import json,sys; [print(t["address"], t["state"]) for t in json.load(sys.stdin).get("terminals", [])]' |
-  while read -r addr st; do
-    if [ "$st" = live ]; then hc kill "$addr" >/dev/null; fi
-    hc rm "$addr" >/dev/null
-  done
+id=$(if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "${DISPATCH:-}")
+if [ -n "$id" ]; then
+  gone="if its chat is closed for certain, run task-state.sh $n DISPATCH="
+  cur=$(rw_dispatch "$id") || stop "Orca does not know the issue Claude ($id); $gone"
+  read -r id stage _ <<<"$cur"
+  # a finished one is only kept open for reading; one that never reported may still be working
+  if [ "$stage" = settled ]; then verb=worker-release; else verb=worker-stop; fi
+  rw_orca orchestration $verb --dispatch "$id" --json >/dev/null || stop "Orca could not close the issue Claude ($id); $gone"
+fi
+if [ -d "$wt" ]; then
+  rw_orca terminal close --worktree "path:$wt" --all --json >/dev/null || stop "Orca could not confirm that every terminal in $wt ended"
+fi
 if [ -d "$wt" ]; then
   wt_safe   # again: a terminal may have written until it was killed
   # git removes a worktree with initialised submodules only with --force

@@ -1,6 +1,6 @@
 # rw-ai-workflow：從 Claude 桌面版改為以 herdr core（hc）為執行環境
 
-日期：2026-11-24　狀態：待確認
+日期：2026-11-24　狀態：已實作；執行環境自 0.6.0 起改為 Orca，見 `2026-12-24-orca-runtime-design.md`
 
 ## 目的
 

@@ -3,11 +3,17 @@
 base='codex --no-daemon --sandbox workspace-write --ask-for-approval never -c check_for_update_on_startup=false -c features.hooks=false'
 repo=$(mkrepo alice RoadScope); cd "$repo"
 wt=$T/wt/issue-7; git worktree add -q -b issue-7 "$wt"
-launch() { : > "$STUB_LOG"; code=0; (cd "$wt" && "$S/codex-launch.sh" >/dev/null 2>&1) || code=$?; log=$(cat "$STUB_LOG"); }
+launch() { : > "$STUB_LOG"; code=0; (cd "$wt" && "$S/codex-launch.sh" >/dev/null 2>&1) || code=$?; log=$(cat "$STUB_LOG"); prompt=${log#*"## Worker rules"}; log=${log%%" ## Worker rules"*}; }
+
+launch
+check "no task file: exit 1" "$code" 1
+check "no task file: codex not run" "$log" ""
+mkdir -p "$wt/.tmp/rw"; echo do it > "$wt/.tmp/rw/task.md"
 
 launch
 check "no WORK_MODEL: exit 0" "$code" 0
 check "no WORK_MODEL: Codex's own default" "$log" "$base"
+check_has "task in the first prompt" "$prompt" "Your task is in .tmp/rw/task.md"
 
 (cd "$wt" && "$S/task-state.sh" 7 WORK_MODEL=gpt-6.2-sol >/dev/null)
 launch

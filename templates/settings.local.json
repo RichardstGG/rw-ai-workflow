@@ -13,16 +13,20 @@
       "Bash(gh pr view *)", "Bash(gh pr diff *)", "Bash(gh pr checks *)", "Bash(gh pr comment *)",
       "Bash(gh pr create --draft --repo __REPO__ *)",
       "Bash(python3 -m json.tool *)",
-      "Bash(hc wait *)", "Bash(hc read *)", "Bash(hc get *)",
-      "Bash(hc ls *)", "Bash(hc ls)", "Bash(hc label *)", "Bash(hc kill *)", "Bash(hc rm *)"
+      "Bash(orca terminal wait *)", "Bash(orca terminal read *)", "Bash(orca terminal show *)",
+      "Bash(orca terminal list *)", "Bash(orca terminal close --terminal *)", "Bash(orca terminal rename *)",
+      "Bash(orca agent list *)", "Bash(orca orchestration worker-show *)", "Bash(orca orchestration worker-list *)",
+      "Bash(orca orchestration worker-read *)", "Bash(orca orchestration check *)", "Bash(orca orchestration ask *)", "Bash(orca orchestration task-update --note *)", "Bash(orca orchestration reply *)",
+      "Bash(orca orchestration send --to dispatch:*)", "Bash(orca orchestration run-use *)"
     ],
     "deny": [
       "Bash(codex *)",
-      "Bash(*/scripts/codex-launch.sh*)", "Bash(*/scripts/agy-launch.sh*)",
-      "Bash(gh pr merge *)",
+      "Bash(*/scripts/codex-launch.sh*)", "Bash(*/scripts/agy-launch.sh*)", "Bash(*/scripts/claude-launch.sh*)",
+      "Bash(gh pr merge *)", "Bash(*gh pr merge*)", "Bash(*gh api*merge*)",
       "Bash(git push --force *)", "Bash(git push -f *)",
       "Bash(git push * --force*)", "Bash(git push * -f *)", "Bash(git push * +*)",
-      "Bash(hc server *)", "Bash(hc send --force *)", "Bash(hc send * --force*)",
+      "Bash(*git*push*--force*)", "Bash(*git push -f*)", "Bash(git * push -f*)", "Bash(git * push * -f*)", "Bash(git * push * +*)",
+      "Bash(orca terminal send *)", "Bash(orca terminal create *)", "Bash(orca terminal split *)", "Bash(orca orchestration reset *)",
       "Bash(sudo *)", "Bash(apt *)", "Bash(apt-get *)"
     ]
   }
