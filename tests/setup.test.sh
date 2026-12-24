@@ -26,12 +26,17 @@ p=.claude/settings.local.json
 check "settings valid json" "$(python3 -m json.tool "$p" >/dev/null && echo ok)" ok
 deny=$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["permissions"]["deny"]))' "$p")
 allow=$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["permissions"]["allow"]))' "$p")
-for r in "orca terminal send *" "orca terminal create *" "*gh pr merge*" "*gh api*merge*" "*git*push*--force*" "git * push * +*" "*/scripts/claude-launch.sh*"; do check_has "deny $r" "$deny" "Bash($r)"; done
+for r in "orca terminal send *" "orca terminal create *" "*gh pr merge*" "*gh api*merge*" "git push*--force*" "git -* push*--force*" "git push" "git push origin" "git push* main" "git push*:main" "git -* push" "git -* push origin* main" "git push*--mirror*" "*/scripts/claude-launch.sh*"; do check_has "deny $r" "$deny" "Bash($r)"; done
+check_lacks "deny: placeholders filled in" "$deny" "__"
+check_lacks "deny: no rule that starts with git * push (hits commit messages)" "$deny" "git * push"
 check_has "allow orca terminal wait" "$allow" "Bash(orca terminal wait *)"
 check_lacks "no raw orca agent launch" "$allow" "orca agent launch"
 check_lacks "no raw worker-start (orca-spawn.sh limits what runs)" "$allow" "worker-start"
 check "exclude entries" "$(grep -v '^#' .git/info/exclude)" "$(printf '.tmp/\n.codex/\n.claude/settings.local.json')"
 check_lacks "config template: no CODEX_MODEL" "$(cat "$HOME/automation/projects/alice__RoadScope/config.sh")" "CODEX_MODEL"
+
+echo 'RW_BASE=release/2.0' >> "$HOME/automation/projects/alice__RoadScope/config.sh"; run
+check_has "base branch from config.sh is protected" "$(cat "$p")" "Bash(git push* release/2.0)"
 
 rules() { python3 -c 'import json,sys; print("\n".join(r for r in json.load(open(sys.argv[1]))["permissions"]["allow"] if "/auto-merge.sh" in r))' "$p"; }
 check "auto-merge not allowed by default" "$(rules)" ""

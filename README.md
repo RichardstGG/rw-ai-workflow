@@ -85,8 +85,9 @@ Manual-verification items of merged PRs collect as comments on one open issue la
 
 ### What limits the agents
 
-**An issue Claude runs without permission prompts.** Orca starts it with `--dangerously-skip-permissions`, so what stops it is the deny list that setup writes to `.claude/settings.local.json`: merging with `gh pr merge` or `gh api` (only `auto-merge.sh` merges, after its checks), force pushes, starting a worker directly, and opening or typing into terminals with `orca`.
-A deny rule matches the text of a command and is not a sandbox: a form it does not list runs without a question. For a hard stop on force pushes, add a GitHub ruleset for your base branch.
+**An issue Claude runs without permission prompts.** Orca starts it with `--dangerously-skip-permissions`, so what stops it is the deny list that setup writes to `.claude/settings.local.json`: merging with `gh pr merge` or `gh api` (only `auto-merge.sh` merges, after its checks), pushes to the base branch (`RW_BASE`; also a push that names no branch, or uses `HEAD`, `--all` or `--mirror`), force pushes, starting a worker directly, and opening or typing into terminals with `orca`.
+A deny rule matches the text of a command and is not a sandbox: a form it does not list runs without a question, such as a push through a script, a shell variable, or a remote not named `origin` after `git -C`. For a hard stop, add a GitHub ruleset for your base branch that requires pull requests and blocks force pushes, without a bypass for the account the agents use.
+Rerun ai-setup after changing `RW_BASE`, so the rules cover the new branch.
 Workers and reviewers keep the limits they had: Codex its workspace-write sandbox, agy `--sandbox` with a per-session permission list, Claude workers auto mode without `git`, `gh` and `orca`.
 Claude starts agents only through `orca-spawn.sh`, which accepts only the workflow's own programs.
 

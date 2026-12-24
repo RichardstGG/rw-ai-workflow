@@ -14,7 +14,8 @@
 # PROGRAM is limited to these names, so allowing this script never allows arbitrary commands.
 # Task state gets DISPATCH=<id> (issue) or TERM_<ROLE>=<handle> (and WORKER for work).
 # Codex and agy programs go through preflight.sh first, so a known startup problem is reported before a terminal exists.
-# exit: 0 started | 1 preflight or Orca failed, or that role is still running (state untouched) | 64 usage
+# Refuses to start a second agent for a role unless Orca confirms the earlier one is gone; no clear answer counts as running.
+# exit: 0 started | 1 preflight or Orca failed, or that role is or may be still running (state untouched) | 64 usage
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"; rw_load
@@ -47,8 +48,13 @@ name="$(rw_short) #$n"
 
 if [ "$role" = issue ]; then
   name+=" issue Claude"; old=$(get DISPATCH)
-  if [ -n "$old" ] && [[ $(rw_dispatch "$old" 2>/dev/null) == *" live" ]]; then
-    echo "issue $n already has an open issue Claude; message it: orca orchestration send --to dispatch:$old" >&2; exit 1
+  if [ -n "$old" ]; then
+    cur=$(rw_dispatch "$old" 2>/dev/null) || cur=
+    case "$cur" in
+      *" exited") ;;
+      *" live") echo "issue $n already has an open issue Claude; message it: orca orchestration send --to dispatch:$old" >&2; exit 1 ;;
+      *) echo "not started: Orca cannot tell whether the issue Claude of issue $n ($old) is still running (${cur:-no answer}). Look for $name in Orca; only if it is closed for certain: $here/task-state.sh $n DISPATCH=" >&2; exit 1 ;;
+    esac
   fi
   out=$(rw_orca orchestration worker-start --spec-file "$task" --task-title "$name" --worktree "path:$RW_MAIN" --agent claude "${cmd[@]}" --keep-open --json) ||
     { echo "Orca did not start $name: $out" >&2; exit 1; }
@@ -70,9 +76,14 @@ wt=$(get WORKTREE)
 [ -n "$wt" ] && [ -d "$wt" ] || usage "no worktree recorded for issue $n; run new-worktree.sh $n"
 old=$(get "TERM_${role^^}"); vlog=$(rw_log_dir "$n")/verify
 if [ "$role" = verify ] && [ -n "$old" ] && [ -s "$vlog.exit" ]; then rw_orca terminal close --terminal "$old" >/dev/null 2>&1 || true; fi
-if [ -n "$old" ] && [ "$(rw_orca terminal show --terminal "$old" --json 2>/dev/null | field connected)" = True ]; then
-  echo "$name is still open; close it first: orca terminal close --terminal $old" >&2; exit 1
-fi
+# by handle and by name: handles change when Orca restarts, and another program may have had this role
+open=$(rw_orca terminal list --worktree "path:$wt" --json 2>/dev/null | python3 -c '
+import json, sys
+r = json.load(sys.stdin)["result"]
+if r.get("truncated"): sys.exit(1)
+print(*(t["handle"] for t in r["terminals"] if t.get("connected") is not False and (t["handle"] == sys.argv[1] or (t.get("title") or "").startswith(sys.argv[2]))))' "$old" "${name%% (*}" 2>/dev/null) ||
+  { echo "not started: Orca did not say which terminals are open in $wt, so ${name%% (*} may still be running; check that Orca runs and shows this workspace, then try again" >&2; exit 1; }
+if [ -n "$open" ]; then echo "${name%% (*} is still open; close it first: orca terminal close --terminal ${open%% *}" >&2; exit 1; fi
 case "$prog" in
   rw-codex) "$here/preflight.sh" codex "$(get WORK_MODEL)" >&2 || exit 1 ;;
   rw-agy-*) "$here/preflight.sh" agy >&2 || exit 1 ;;

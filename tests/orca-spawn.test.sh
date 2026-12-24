@@ -5,6 +5,17 @@ state=$HOME/automation/task-state/alice__RoadScope/issue-101.env
 echo "Implement issue 101" > "$T/task.md"
 mkdir -p "$HOME/.gemini/antigravity-cli/cache"; echo '{"onboardingComplete": true}' > "$HOME/.gemini/antigravity-cli/cache/onboarding.json"
 export ORCA_ORCHESTRATION_OUT='{"ok":true,"result":{"dispatchId":"ctx_1","state":"ready"}}' ORCA_TERMINAL_OUT='{"ok":true,"result":{"terminal":{"handle":"term_1"}}}'
+# answers about what is running come from $SHOW and $LIST; everything else goes to the shared stub
+stub=$(command -v orca); mkdir -p "$T/orca"; export stub NONE='{"result":{"truncated":false,"terminals":[]}}' GONE='{"result":{"stage":"settled","liveness":"exited"}}'
+cat > "$T/orca/orca" <<'O'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "terminal list") echo "orca $*" >> "$STUB_LOG"; printf '%s\n' "${LIST-$NONE}"; exit "${LIST_RC:-0}" ;;
+  "orchestration worker-show") echo "orca $*" >> "$STUB_LOG"; printf '%s\n' "${SHOW-$GONE}"; exit "${SHOW_RC:-0}" ;;
+esac
+exec "$stub" "$@"
+O
+chmod +x "$T/orca/orca"; export PATH=$T/orca:$PATH
 sp() { : > "$STUB_LOG"; code=0; out=$("$S/orca-spawn.sh" "$@" 2>"$T/err") || code=$?; log=$(cat "$STUB_LOG"); err=$(cat "$T/err"); }
 
 sp 101 issue sonnet "$T/task.md"
@@ -13,12 +24,19 @@ check "issue: a supervised Claude in the main checkout" "${log%%$'\n'*}" "orca o
 check_has "issue: state records it" "$(cat "$state")" "DISPATCH=ctx_1"
 
 check_lacks "issue as a chat: nothing to rename" "$log" "terminal rename"
-ORCA_ORCHESTRATION_OUT='{"ok":true,"result":{"dispatchId":"ctx_1","terminal":"term_7"}}' sp 101 issue sonnet "$T/task.md"
+SHOW='{"result":{"stage":"settled","liveness":"exited","terminal":"term_7"}}' sp 101 issue sonnet "$T/task.md"
 check_has "issue as a terminal: gets its name" "$log" "orca terminal rename --terminal term_7 --title roadscope #101 issue Claude"
 check "issue as a terminal: prints only the dispatch id" "$out" ctx_1
 
-ORCA_ORCHESTRATION_OUT='{"ok":true,"result":{"dispatchId":"ctx_1","liveness":"live"}}' sp 101 issue sonnet "$T/task.md"
+SHOW='{"result":{"liveness":"live"}}' sp 101 issue sonnet "$T/task.md"
 check "issue still running: exit 1" "$code" 1
+before=$(cat "$state")
+for a in '{"result":{"stage":"ready","liveness":"unverifiable"}}' '{"result":{"stage":"ready"}}' '{"result":{}}' '{"ok":false}' 'not json' ''; do
+  SHOW=$a sp 101 issue sonnet "$T/task.md"
+  check "issue state '$a': exit 1" "$code" 1; check_lacks "issue state '$a': no second one" "$log" "worker-start"; check_has "issue state '$a': says why" "$err" "Orca cannot tell"
+done
+SHOW_RC=1 sp 101 issue sonnet "$T/task.md"; check "issue state unknown to Orca: exit 1" "$code" 1; check_lacks "issue state unknown to Orca: no second one" "$log" "worker-start"
+check "issue state unclear: task state unchanged" "$(cat "$state")" "$before"
 # a follow-up made a new dispatch: the chain is followed to the open one
 mkdir -p "$T/bin"; cat > "$T/bin/orca" <<'O'
 #!/usr/bin/env bash
@@ -27,7 +45,7 @@ case "$*" in *"--dispatch ctx_1 "*) echo '{"result":{"stage":"settled","liveness
 O
 chmod +x "$T/bin/orca"; PATH=$T/bin:$PATH sp 101 issue sonnet "$T/task.md"
 check "open again after a follow-up: exit 1" "$code" 1
-ORCA_ORCHESTRATION_OUT='{"ok":true,"result":{"dispatchId":"ctx_1","liveness":"live"}}' sp 101 issue sonnet "$T/task.md"
+SHOW='{"result":{"liveness":"live"}}' sp 101 issue sonnet "$T/task.md"
 check_has "issue still running: says how to message it" "$err" "send --to dispatch:ctx_1"
 check_lacks "issue still running: no second one" "$log" "worker-start"
 
@@ -68,13 +86,27 @@ check "verify line: output saved" "$(cat "$HOME/automation/logs/alice__RoadScope
 sp 101 verify verify.sh
 check_has "finished verify: its tab is replaced" "$log" "orca terminal close --terminal term_1"
 check "new verify: old exit code gone" "$([ -e "$HOME/automation/logs/alice__RoadScope/issue-101/verify.exit" ] && echo kept || echo gone)" gone
-ORCA_TERMINAL_OUT='{"ok":true,"result":{"terminal":{"handle":"term_1","connected":true}}}' sp 101 verify verify.sh
+row() { echo '{"result":{"terminals":[{"handle":"'"$1"'","title":"'"$2"'","connected":'"$3"'}]}}'; }
+LIST=$(row term_1 x true) sp 101 verify verify.sh
 check "running verify: not replaced" "$code" 1; check_lacks "running verify: not closed" "$log" "terminal close"
 
 before=$(cat "$state")
-ORCA_TERMINAL_OUT='{"ok":true,"result":{"terminal":{"handle":"term_1","connected":true}}}' sp 101 work rw-codex "$T/task.md"
-check "worker tab still open: exit 1" "$code" 1
-check_lacks "worker tab still open: no second one" "$log" "terminal create"
+for l in "$(row term_1 x true)" "$(row term_9 'roadscope #101 worker (agy)' true)" "$(row term_1 x null)"; do
+  LIST=$l sp 101 work rw-codex "$T/task.md"
+  check "worker tab open ($l): exit 1" "$code" 1; check_lacks "worker tab open ($l): no second one" "$log" "terminal create"
+done
+LIST=$(row term_9 'roadscope #101 worker (agy)' true) sp 101 work rw-codex "$T/task.md"
+check_has "stale handle: names the open tab" "$err" "orca terminal close --terminal term_9"
+for l in '{"ok":false}' 'not json' '' '{"result":{"truncated":true,"terminals":[]}}'; do
+  LIST=$l sp 101 work rw-codex "$T/task.md"
+  check "terminal list '$l': exit 1" "$code" 1; check_lacks "terminal list '$l': no second one" "$log" "terminal create"; check_has "terminal list '$l': says why" "$err" "Orca did not say"
+done
+LIST_RC=1 sp 101 work rw-codex "$T/task.md"; check "terminal list fails: exit 1" "$code" 1; check_lacks "terminal list fails: no second one" "$log" "terminal create"
+check "unclear terminals: task state unchanged" "$(cat "$state")" "$before"
+for l in "$(row term_1 'roadscope #101 worker (codex)' false)" "$(row term_9 'roadscope #10 worker (agy)' true)" "$(row term_9 'roadscope #101 reviewer (agy)' true)"; do
+  LIST=$l sp 101 work rw-codex "$T/task.md"; check "earlier worker gone ($l): starts" "$code" 0
+done
+before=$(cat "$state")
 for r in '{"ok":false}' 'not json' ''; do
   ORCA_TERMINAL_OUT=$r sp 101 work rw-codex "$T/task.md"
   check "terminal answer '$r': exit 1" "$code" 1; check "terminal answer '$r': state unchanged" "$(cat "$state")" "$before"

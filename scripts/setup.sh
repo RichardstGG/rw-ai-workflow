@@ -23,12 +23,12 @@ for p in .tmp/ .codex/ .claude/settings.local.json; do
   grep -qxF "$p" "$excl" 2>/dev/null || { echo "$p" >> "$excl"; echo "excluded $p"; }
 done
 
-# Claude permissions: merge (never remove the user's own rules)
+# Claude permissions: merge (never remove the user's own rules); pushes to $RW_BASE are denied, so rerun after changing it
 mkdir -p .claude
-python3 - "$T/settings.local.json" "$RW_SLUG" .claude/settings.local.json "$here/auto-merge.sh" "$am" <<'P'
+python3 - "$T/settings.local.json" "$RW_SLUG" "$RW_BASE" .claude/settings.local.json "$here/auto-merge.sh" "$am" <<'P'
 import json, os, re, sys
-tpl, slug, p, merge, flag = sys.argv[1:]
-new = json.loads(open(tpl).read().replace("__REPO__", slug))
+tpl, slug, base, p, merge, flag = sys.argv[1:]
+new = json.loads(open(tpl).read().replace("__REPO__", slug).replace("__BASE__", base))
 old = json.load(open(p)) if os.path.exists(p) else {}
 perm = old.setdefault("permissions", {})
 for k in ("allow", "deny"):
