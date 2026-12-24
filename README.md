@@ -1,6 +1,6 @@
 # rw-ai-workflow
 
-**Version:** 0.5.0
+**Version:** 0.5.1
 
 A Claude Code plugin for a three-agent workflow on GitHub issues, with every agent running as a herdr core (`hc`) terminal:
 
@@ -16,7 +16,7 @@ Nothing is added to the project's git history. Everything the workflow keeps liv
 ~/worktree/<owner>__<repo>/issue-N/  # one worktree per issue, branch ai/issue-N
 ~/automation/
 ├── projects/<owner>__<repo>/        # config.sh, optional verify.sh
-├── task-state/<owner>__<repo>/      # issue-N.env: worker, hc terminal names, worktree, PR
+├── task-state/<owner>__<repo>/      # issue-N.env: worker, hc terminal names, worktree, PR; issue-N.reviewed, issue-N.verified
 └── logs/<owner>__<repo>/issue-N/    # task files, review.diff, review.md
 ~/.config/herdr-core/templates/rw-*.md   # hc templates installed by setup
 ```
@@ -75,7 +75,9 @@ You approve the plan: before a dispatch, Claude lists each issue's worker and mo
 ### Auto-merge
 
 Off by default. With `RW_AUTO_MERGE=true` in `config.sh`, the issue Claude runs `auto-merge.sh` after the review, and it merges only when every gate holds:
-CI (or host verify) passed, agy approved, the PR head is the reviewed commit, no conflict, the issue is not labelled `ai:human-review`, and no changed file matches `RW_HUMAN_REVIEW`.
+CI or host verify passed, agy approved, the PR head is the reviewed commit, no conflict, the issue is not labelled `ai:human-review`, and no changed file (for a rename, the old or the new name) matches `RW_HUMAN_REVIEW`.
+With `RW_VERIFY=host`, `verify.sh` must have passed on exactly the content being merged, and any PR checks must be green too; with `RW_VERIFY=ci`, at least one PR check must have succeeded, so a PR without checks waits for you.
+The reviewed commit and the verified content are recorded in task state by 0.5.1 and later: a PR reviewed or verified before that upgrade is not merged until the review and the host verify have run again.
 Claude also checks the change stays inside the issue's Scope. Anything else stops with the reasons and waits for you; architecture PRs (label `ai:human-review` at planning, or a `RW_HUMAN_REVIEW` path) are always yours to merge.
 Claude Code's auto mode ignores allow rules that start with a wildcard, so its classifier judges each `auto-merge.sh` call and sometimes blocks it. `setup.sh --allow-auto-merge` (ai-setup asks you first) allows that one script by its full path; a blocked call is reported as such, not as a failed gate.
 Manual-verification items of merged PRs collect as comments on one open issue labelled `ai:verify` (「待人工驗證」).
@@ -98,7 +100,7 @@ It should mirror the Linux-runnable part of CI and accept `--sandbox`, where ste
 After the worker finishes, Claude checks its change on the host according to `RW_VERIFY` in `config.sh`:
 
 - `host` (default): the full verify script runs on the host before the PR is opened.
-- `ci`: the host only runs `quick-check.sh` (`git diff --check`, `bash -n` on changed `.sh`), then Claude pushes, opens the draft PR and waits for its CI with `ci-wait.sh`. Every check must end as pass or skipping: a failed CI run sends the failed job logs back to the worker, and a cancelled check stops and asks you about a rerun. A PR that triggers no check within 3 minutes (workflow `paths` filters) counts as passed. Use it once CI covers what verify does, to keep heavy builds off a busy host.
+- `ci`: the host only runs `quick-check.sh` (`git diff --check`, `bash -n` on changed `.sh`), then Claude pushes, opens the draft PR and waits for its CI with `ci-wait.sh`. Every check must end as pass or skipping: a failed CI run sends the failed job logs back to the worker, and a cancelled check stops and asks you about a rerun. A PR that triggers no check within 3 minutes (workflow `paths` filters) goes on to the review, but auto-merge leaves it to you. Use it once CI covers what verify does, to keep heavy builds off a busy host.
 
 Example `config.sh` for a Flutter project whose tests need a local socket:
 

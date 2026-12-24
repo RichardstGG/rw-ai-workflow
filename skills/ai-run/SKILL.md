@@ -83,14 +83,14 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 1. 讀 `$wt/.tmp/rw/report.md`。沒有這個檔案 → `hc read <r>-N-work --lines 200` 判斷原因（額度用完見「實作者」；實作者是 agy 時照「實作者」的失敗規則重派／改派；其他實作者錯誤或卡住就告訴使用者並停下）。STATUS 為 blocked，或 partial 但原因不是 ENV_LIMITED → 實作者是 agy 時先照「實作者」的失敗規則重派／改派；否則在 issue 留言貼 QUESTIONS，標 `ai:blocked`，回報主 Claude。
 2. 驗證（不信任 sandbox 結果）：
    - 在 `$wt` 內只 `git add -- <FILES 列出的路徑>`，確認 `git status --porcelain` 沒有 FILES 以外的變更，再跑 `$S/quick-check.sh`（`git diff --cached --check`、改到的 `.sh` 跑 `bash -n`）。exit 1 → 照下面的失敗規則；最後一行 `VERIFY=host|ci` 是 config.sh 的 `RW_VERIFY`，決定接下來怎麼驗證（exit 64 是設定值錯了，告訴使用者並停下）。
-   - `VERIFY=host`：**在 host 跑完整 verify**：`$S/hc-spawn.sh N verify "bash $S/verify.sh"`，再 `hc wait <r>-N-verify --timeout 1800 --json`，看 `exit_code`；失敗時 `hc read <r>-N-verify --lines 200` 取 log。讀完 `hc rm <r>-N-verify`。
+   - `VERIFY=host`：**在 host 跑完整 verify**：`$S/hc-spawn.sh N verify "bash $S/verify.sh"`，再 `hc wait <r>-N-verify --timeout 1800 --json`，看 `exit_code`；失敗時 `hc read <r>-N-verify --lines 200` 取 log。讀完 `hc rm <r>-N-verify`。通過時 `verify.sh` 會記下驗證的內容，`auto-merge.sh` 要求它和 PR head 完全相同，所以驗證後、commit 前不要再改檔案；印出 `was not recorded` 表示有未 stage 或未追蹤的檔案，處理後重跑。
    - `VERIFY=ci`：host 不跑 verify（CI 已涵蓋，也避免 host 記憶體不夠），直接做第 3、4 步，在第 4a 步等 CI。
    失敗（quick check、host verify，或第 4a 步的 CI）→ 重派一次（agy 第二次失敗改派 Codex，見「實作者」）：`hc kill`／`hc rm <r>-N-work`，任務檔附 issue 全文、`git -C "$wt" diff <base>`（含已 push 的 commit 和還沒 commit 的變更）、失敗 log（CI 失敗用 `$log/ci-failed.log`），再照 Dispatch 6 啟動，worker 完成後從第 1 步重來。worker 還沒開始就結束（啟動失敗）不計入次數。
 3. commit（用 COMMIT_MESSAGE，非 Codex 時附上「實作者」的 Implemented by 那行）。`git push -u origin ai/issue-N`。重派後的修正是新的 commit，一樣這樣 push，不 force push、不 amend 已 push 的 commit。
 4. PR 已存在（task-state 有 `PR`）就跳過這步。`gh pr create --draft --repo <repo> --base <base> --head ai/issue-N --title ... --body ...`
    body：🤖 標記、`Closes #N`、`Worker: Codex`／`Worker: Antigravity`／`Worker: Claude Sonnet`／`Worker: Claude Opus`（附模型；agy 失敗兩次後改派的寫明）、SUMMARY、TESTS、ENV_LIMITED 與 QUESTIONS（待人工驗證的項目）。`$S/task-state.sh N PR=<url>`。CI 模式的 TESTS 寫「CI」，第 4a 步通過後不必改 body。
 4a. 只在 `VERIFY=ci`：等 CI。`$S/hc-spawn.sh N verify "bash $S/ci-wait.sh"`（從 task-state 讀 PR，等 GitHub 看到剛 push 的 commit 再 `gh pr checks --watch`），`hc wait <r>-N-verify --timeout 3600 --json`，`reason` 是 timeout 就再 wait（CI 還在跑）。看 `exit_code`：
-   - 0 → CI 全部通過；push 後 3 分鐘內沒有任何 check 出現（workflow 的 paths 過濾，例如只改文件）也算通過。繼續第 5 步。
+   - 0 → CI 全部通過；push 後 3 分鐘內沒有任何 check 出現（workflow 的 paths 過濾，例如只改文件）也是 0，但自動 merge 會因為沒有 CI 結果而停給使用者。繼續第 5 步。
    - 1 → `hc read <r>-N-verify --lines 80` 看摘要，失敗 job 的 log 在 `$log/ci-failed.log`（`gh run view <run> --log-failed` 的輸出）；照第 2 步的失敗規則重派。log 裡只有 `cancelled, needs a rerun`（被取消的 check）不是 worker 的錯，不重派：回報 `需要你決定：#N CI 被取消（<check>），要重跑嗎`。CI 跑到一半不要自己取消，讓它跑完。PR head 不是剛 push 的 commit 也是 exit 1：先確認 push 成功再重跑這步，不算失敗次數。
    - 64 → task-state 沒有 PR，補 `$S/task-state.sh N PR=<url>` 再重跑。
    讀完 `hc rm <r>-N-verify`。
@@ -105,7 +105,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
    - 先自己檢查：`git -C "$wt" diff --name-only <base>...HEAD` 的每個檔案都在 issue 的 Scope 內。有超出的 → 停下來，原因寫「超出 Scope：<檔案>」。
    - 在範圍內 → 把 report 的 QUESTIONS 裡要人工驗證的項目（實機、現場測試等）寫到 `$log/verify.md`（沒有就留空檔），然後跑 `$S/auto-merge.sh N --verify $log/verify.md`。這個指令**單獨用一個 Bash 呼叫**，腳本和檔案都寫完整的絕對路徑，不加 `cd`、變數、`bash`、`; echo` 或其他指令（否則對不上權限規則，auto mode 可能擋下）；寫 `verify.md`、貼 review、`hc rm` 都在前面的呼叫做完：
      - exit 0（已 merge；待驗證項目已貼到「待人工驗證」issue）→ `$S/hc-tell.sh parent "#N merged <PR 連結>；待驗證：<n> 項"`，然後停住，等主對話跑 Cleanup（它會結束這個終端機）。
-     - exit 2（印出 `not merged:` 和每個原因，什麼都沒動）→ 停下來。
+     - exit 2（印出 `not merged:` 和每個原因，什麼都沒動）→ 停下來。例外：原因只有 `agy reviewed …, not the PR head`（review 的不是目前 commit，或升級前的 review 沒有記錄）或 `host verify has not passed`（這個 commit 沒有 host 驗證紀錄）時，先補跑一次第 6 步或第 2 步的 host verify，再跑一次這個指令；還是 exit 2 就停下來。
      - 被權限檢查擋下（腳本沒有執行，和 exit 2 不同）→ 不重試、不換方式 merge。停下來，原因寫「條件還沒檢查，權限擋下 auto-merge：<拒絕理由>」，下一步寫「請使用者自己 merge，或同意後跑 `$S/setup.sh --allow-auto-merge`」；待人工驗證清單留在 `$log/verify.md`，把項目一起附上。
    - 停下來時：PR 維持原狀，`$S/hc-tell.sh parent "需要你審：#N <PR 連結> — <原因；待人工驗證：<項目>>"`（blocked 時附 QUESTIONS），等使用者的 comment 或決定。
 
@@ -118,4 +118,4 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 
 ## Cleanup（PR merge 後，在主對話執行；自動 merge 時收到 `#N merged` 就直接跑，使用者手動 merge 時等使用者說）
 它會結束這個 issue 的 issue Claude，所以不要在 issue Claude 裡跑。
-`$S/cleanup.sh N`（結束並移除這個 issue 的 hc 終端機、移除 worktree、刪已 merge 的本地分支、關閉 issue 並移除 `ai:review`（base 不是預設分支時 GitHub 不會自動關）、清掉 task-state；log 保留）。本機先清完才處理 GitHub，每個 `gh` 呼叫最多等 30 秒；印出 `GitHub did not finish` 時，照列出的指令補做。
+`$S/cleanup.sh N`（結束並移除這個 issue 的 hc 終端機、移除 worktree、刪已 merge 的本地分支、關閉 issue 並移除 `ai:review`（base 不是預設分支時 GitHub 不會自動關）、清掉 task-state；log 保留）。本機先清完才處理 GitHub，每個 `gh` 呼叫最多等 30 秒；印出 `GitHub did not finish` 時，照列出的指令補做。worktree 或其中的 submodule 有還沒 commit 或還沒 push 的內容時，它什麼都不動、以 exit 1 列出原因：轉告使用者，不要自己丟掉那些內容；處理好再跑同一個指令（中途失敗也一樣可以重跑）。
