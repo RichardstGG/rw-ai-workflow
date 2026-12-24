@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: ci-wait.sh   (run inside an issue worktree, as: hc-spawn.sh N verify "bash <this dir>/ci-wait.sh")
+# usage: ci-wait.sh   (run inside an issue worktree, as: orca-spawn.sh N verify ci-wait.sh)
 # Waits for CI on the issue's PR (PR= in task state) at the pushed HEAD.
 # No check shows up within RW_CI_GRACE seconds (default 180) -> passed: the workflows' paths filters skipped this change.
 # After --watch every check must be pass or skipping. Otherwise <logs>/issue-N/ci-failed.log gets the failed jobs' logs

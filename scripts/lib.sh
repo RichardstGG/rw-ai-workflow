@@ -1,7 +1,7 @@
 # Sourced by the other scripts. Everything the workflow keeps lives outside the project's git repo:
 #   $RW_HOME/projects/<owner>__<repo>/config.sh   per-project settings (optional; see templates/config.sh)
 #   $RW_HOME/projects/<owner>__<repo>/verify.sh   per-project verify (optional; else <repo>/scripts/ai/verify.sh)
-#   $RW_HOME/task-state/<owner>__<repo>/issue-N.env   worker, job id, worktree, PR per issue
+#   $RW_HOME/task-state/<owner>__<repo>/issue-N.env   worker, Orca handles, worktree, PR per issue
 #   $RW_HOME/logs/<owner>__<repo>/issue-N/            prompts, worker output, agy logs
 #   $RW_WORKTREES/<owner>__<repo>/issue-N              one git worktree per issue
 RW_HOME=${RW_HOME:-$HOME/automation}
@@ -23,7 +23,7 @@ rw_load() {
   if [ -f "$RW_PROJECT/config.sh" ]; then . "$RW_PROJECT/config.sh"; fi
 }
 
-# rw_short: the repo name as an hc terminal-name prefix (a-z 0-9 -, at most 20 chars); call after rw_load
+# rw_short: the repo name as a prefix for Orca task and tab names (a-z 0-9 -, at most 20 chars); call after rw_load
 rw_short() {
   local r; r=$(printf '%s' "${RW_SLUG#*/}" | tr A-Z a-z | sed -E 's/[^a-z0-9]+/-/g; s/^-+//')
   r=${r:0:20}; while [[ $r == *- ]]; do r=${r%-}; done
@@ -47,6 +47,32 @@ rw_issue() { local n; n=$(basename "$(git rev-parse --show-toplevel)"); echo "${
 rw_work_model() {
   local n; n=$(rw_issue)
   ( WORK_MODEL=; if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "${WORK_MODEL:-}" )
+}
+
+# rw_work_prompt: a worker's first message: the rules, then where its task is (orca-spawn.sh puts it there); call in the worktree
+rw_work_prompt() {
+  local s; s=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  [ -s .tmp/rw/task.md ] || { echo "no task in $PWD/.tmp/rw/task.md" >&2; return 1; }
+  sed "s|__S__|$s|g" "$s/../templates/worker-rules.md"
+  printf '\n## Task\nYour task is in .tmp/rw/task.md. Read the whole file first, then do it.\n'
+}
+
+# rw_orca ARGS...: the Orca CLI, pinned to this machine (the worktrees and logs are here)
+rw_orca() { "${ORCA_CLI_COMMAND:-orca}" "$@" --environment local; }
+
+# rw_dispatch ID: "<id> <stage> <liveness>" of the issue Claude first started as dispatch ID. Each follow-up message to a finished
+# one makes a new dispatch, so follow the chain to the current one. Fails when Orca does not know it.
+rw_dispatch() {
+  local id=$1 out next stage live
+  while :; do
+    out=$(rw_orca orchestration worker-show --dispatch "$id" --json) || return 1
+    read -r next stage live < <(python3 -c '
+import json, sys
+r = json.load(sys.stdin)["result"]
+print(*(r.get(k) or "-" for k in ("handedOnTo", "stage", "liveness")))' <<<"$out") || return 1
+    [ "$next" != - ] || { echo "$id $stage $live"; return; }
+    id=$next
+  done
 }
 
 # rw_timeout SECS CMD...: run CMD, end it after SECS (exit 124). python3 because macOS has no `timeout`.

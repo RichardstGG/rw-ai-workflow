@@ -1,10 +1,10 @@
-# Sourced by tests/*.test.sh: a scratch HOME, hc/gh test doubles on PATH, repo fixtures and assertions.
+# Sourced by tests/*.test.sh: a scratch HOME, orca/gh/agent test doubles on PATH, repo fixtures and assertions.
 set -euo pipefail
 S=$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME=$T/home STUB_LOG=$T/stub.log PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/bin" && pwd):$PATH"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-unset RW_HOME RW_WORKTREES
+unset RW_HOME RW_WORKTREES ORCA_CLI_COMMAND
 mkdir -p "$HOME"; : > "$STUB_LOG"
 fails=0
 

@@ -2,19 +2,18 @@
 
 repo=$(mkrepo alice RoadScope); cd "$repo"
 git branch ai/issue-101   # at origin/main, so it counts as merged
-"$S/task-state.sh" 101 TERM_ISSUE=roadscope-101 >/dev/null
+"$S/task-state.sh" 101 DISPATCH=ctx_1 >/dev/null
 state=$HOME/automation/task-state/alice__RoadScope/issue-101.env
 
 agyset=$HOME/.gemini/antigravity-cli/settings.json; wt101=$HOME/worktree/alice__RoadScope/issue-101
 mkdir -p "$(dirname "$agyset")"; printf '{"trustedWorkspaces":["/keep","%s"]}' "$wt101" > "$agyset"
-export HC_LS_OUT='{"terminals":[{"address":"t4","name":"roadscope-101","state":"live"},{"address":"t5","name":"roadscope-101-verify","state":"finished"}]}'
-code=0; "$S/cleanup.sh" 101 >/dev/null 2>&1 || code=$?
+mkdir -p "$wt101"; rmdir "$wt101"; git worktree add -q "$wt101" ai/issue-101
+code=0; ORCA_ORCHESTRATION_OUT='{"result":{"stage":"working"}}' "$S/cleanup.sh" 101 >/dev/null 2>&1 || code=$?
 log=$(cat "$STUB_LOG")
 check "merged: exit 0" "$code" 0
-check_has "lists only this repo's issue" "$log" "hc ls --all --json --label rw_repo=alice__RoadScope --label rw_issue=101"
-check "kills only live terminals" "$(grep -c '^hc kill' <<<"$log")" 1
-check_has "kills the live one" "$log" "hc kill t4"
-check "removes every terminal" "$(grep -c '^hc rm' <<<"$log")" 2
+check_has "stops an issue Claude that has not reported" "$log" "orca orchestration worker-stop --dispatch ctx_1"
+check_has "closes every terminal of this worktree only" "$log" "orca terminal close --worktree path:$wt101 --all"
+check "worktree removed" "$([ -d "$wt101" ] && echo yes || echo no)" no
 check "agy trust entry dropped" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["trustedWorkspaces"])' "$agyset")" "['/keep']"
 check "state removed" "$([ -e "$state" ] && echo yes || echo no)" no
 check_has "closes the issue" "$log" "gh issue close 101 --repo alice/RoadScope"
@@ -22,37 +21,54 @@ check_has "drops ai:review" "$log" "gh issue edit 101 --repo alice/RoadScope --r
 
 # gh failing must not abort the cleanup
 git branch ai/issue-104; : > "$STUB_LOG"
-code=0; GH_ISSUE_RC=1 HC_LS_OUT='{"terminals":[]}' "$S/cleanup.sh" 104 >/dev/null 2>&1 || code=$?
+code=0; GH_ISSUE_RC=1 "$S/cleanup.sh" 104 >/dev/null 2>&1 || code=$?
 check "gh fails: still exit 0" "$code" 0
 
-# Review Focus 5: nothing to clean in hc
+# no agent recorded and no worktree left: nothing to end in Orca
 git branch ai/issue-102; : > "$STUB_LOG"
-code=0; HC_LS_OUT='{"terminals":[]}' "$S/cleanup.sh" 102 >/dev/null 2>&1 || code=$?
-check "no terminals: exit 0" "$code" 0
-check_lacks "no terminals: nothing killed or removed" "$(cat "$STUB_LOG")" "hc kill"
+code=0; ORCA_TERMINAL_RC=1 "$S/cleanup.sh" 102 >/dev/null 2>&1 || code=$?
+check "nothing running: exit 0" "$code" 0
+check_lacks "nothing running: Orca not called" "$(cat "$STUB_LOG")" "orca "
 
 # not merged yet: leave its terminals and worktree alone
 git switch -q -c ai/issue-103 && git commit -q --allow-empty -m wip && git switch -q main
 mkdir -p "$T/wt103"; "$S/task-state.sh" 103 WORKTREE="$T/wt103" >/dev/null; : > "$STUB_LOG"
 code=0; "$S/cleanup.sh" 103 >/dev/null 2>&1 || code=$?
 check "unmerged: exit 1" "$code" 1
-check_lacks "unmerged: terminals untouched" "$(cat "$STUB_LOG")" "hc kill"
+check_lacks "unmerged: terminals untouched" "$(cat "$STUB_LOG")" "orca "
 check "unmerged: worktree kept" "$([ -d "$T/wt103" ] && echo yes || echo no)" yes
 
 # initialised submodules: git refuses a plain `worktree remove`
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
 lib=$(mkrepo alice lib)
 git submodule --quiet add "$T/remotes/alice/lib.git" lib; git commit -qm lib; git push -q origin main
-export HC_LS_OUT='{"terminals":[{"address":"t9","state":"live"}]}'
 sub() { w=$HOME/worktree/alice__RoadScope/issue-$1; git worktree add -q -b "ai/issue-$1" "$w"; git -C "$w" submodule --quiet update --init; "$S/task-state.sh" "$1" WORKTREE="$w" >/dev/null; touch "$(dirname "$state")/issue-$1".{reviewed,verified}; }
 clean() { : > "$STUB_LOG"; code=0; out=$("$S/cleanup.sh" "$1" 2>&1) || code=$?; log=$(cat "$STUB_LOG"); }
 left() { echo "$([ -d "$HOME/worktree/alice__RoadScope/issue-$1" ] && echo wt) $(git branch --list "ai/issue-$1" | tr -d ' +*') $(cd "$(dirname "$state")"; echo $(ls | grep "^issue-$1\."))"; }
 # kept DESC N REASON: refused before anything was touched
-kept() { check "$1: exit 1" "$code" 1; check_has "$1: reason" "$out" "$3"; check_lacks "$1: terminals untouched" "$log" "hc kill"; check "$1: all kept" "$(left "$2")" "wt ai/issue-$2 issue-$2.env issue-$2.reviewed issue-$2.verified"; }
+kept() { check "$1: exit 1" "$code" 1; check_has "$1: reason" "$out" "$3"; check_lacks "$1: terminals untouched" "$log" "orca "; check "$1: all kept" "$(left "$2")" "wt ai/issue-$2 issue-$2.env issue-$2.reviewed issue-$2.verified"; }
 
 sub 110; clean 110
 check "submodule: exit 0" "$code" 0
 check "submodule: worktree, branch and state gone" "$(left 110)" "  "
+
+# Orca cannot confirm that the agents ended: nothing is removed
+sub 113; ORCA_TERMINAL_RC=1 clean 113
+check "terminals not confirmed closed: exit 1" "$code" 1
+check_has "terminals not confirmed closed: says so" "$out" "could not confirm"
+check "terminals not confirmed closed: all kept" "$(left 113)" "wt ai/issue-113 issue-113.env issue-113.reviewed issue-113.verified"
+"$S/task-state.sh" 113 DISPATCH=ctx_3 >/dev/null; ORCA_ORCHESTRATION_RC=1 clean 113
+check "issue Claude not stopped: exit 1" "$code" 1
+check "issue Claude not stopped: all kept" "$(left 113)" "wt ai/issue-113 issue-113.env issue-113.reviewed issue-113.verified"
+cat > "$T/orca" <<'O'
+#!/usr/bin/env bash
+echo "orca $*" >> "$STUB_LOG"
+case "$*" in *"worker-show --dispatch ctx_3 "*) echo '{"result":{"stage":"settled","handedOnTo":"ctx_4"}}' ;; *worker-show*) echo '{"result":{"stage":"settled","liveness":"live"}}' ;; esac
+O
+chmod +x "$T/orca"; PATH=$T:$PATH clean 113
+check_has "finished issue Claude, kept open: its current chat is closed" "$log" "worker-release --dispatch ctx_4"
+check_lacks "finished issue Claude: not stopped" "$log" "worker-stop"
+check "then cleaned" "$code$(left 113)" "0  "
 
 sub 111; echo x > "$w/new.txt"; clean 111; kept "uncommitted file" 111 "new.txt"
 rm "$w/new.txt"; echo x > "$w/lib/new.txt"; clean 111; kept "uncommitted file in the submodule" 111 "lib"
@@ -92,7 +108,7 @@ echo "gh $*" >> "$STUB_LOG"
 [ "$2" != "${HANG:-}" ] || exec sleep 20
 if [ "$2" = view ]; then echo "$STATE"; fi
 GH
-chmod +x "$T/bin/gh"; export PATH="$T/bin:$PATH" HC_LS_OUT='{"terminals":[]}'
+chmod +x "$T/bin/gh"; export PATH="$T/bin:$PATH"
 clean() { git branch "ai/issue-$1"; "$S/task-state.sh" "$1" WORKER=x >/dev/null; : > "$STUB_LOG"; code=0; out=$("$S/cleanup.sh" "$1" 2>&1) || code=$?; log=$(cat "$STUB_LOG"); }
 STATE=CLOSED clean 105
 check_lacks "already closed: no close request" "$log" "issue close"

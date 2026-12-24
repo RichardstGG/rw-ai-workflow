@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# usage: agy-launch.sh work|review [MODEL]   (the command of the rw-agy-* hc templates; runs inside the issue's worktree)
+# usage: agy-launch.sh work|review [MODEL]   (started by orca-spawn.sh as rw-agy-*, in an Orca terminal in the issue's worktree)
 # Builds agy's per-session settings from $PWD, then execs agy interactively under --sandbox:
-#   work   -> worktree read/write plus RW_READ_ROOTS read-only; the task is typed in by hc after agy is ready.
+#   work   -> worktree read/write plus RW_READ_ROOTS read-only; the rules and task go in with -i.
 #   review -> writes origin/<base>...HEAD to $RW_LOGS/issue-N/review.diff, worktree read-only, and passes the review
 #             prompt with -i; agy writes $RW_LOGS/issue-N/review.md. Both files sit outside the worktree because an agy
 #             deny on the worktree also beats any allow under it, and agy's sandbox cannot reach a worktree's gitdir.
 #             Review runs no commands at all (command(*) denied), so text in a diff cannot make it run one.
 # Trusts the issue worktree in agy's settings first (agy asks for every new folder otherwise).
-# Always denied: gh, git and hc (hc's messages invite an `hc send`, which would only stop at a permission prompt).
+# Always denied: gh, git and orca (orca could start a terminal outside agy's sandbox).
 # Web search: agy has no permission rule for search_web (it ignores one as an unknown action, so "always allow" cannot be
 #   saved), so a PreToolUse hook decides: denied without a prompt, or approved when RW_AGY_SEARCH=true. The hook sits in
 #   $RW_HOME/agy-hooks/<decision>, added as a read-only workspace folder for this session.
-# models: work the issue's WORK_MODEL in task state, else MODEL (the template's default), else $AGY_WORK_MODEL;
+# models: work the issue's WORK_MODEL in task state, else MODEL, else $AGY_WORK_MODEL;
 #   review MODEL, else $AGY_MODEL
-#   (both default gemini-4-neon-high); review records the model it used
+#   (set both in config.sh; both default gemini-4-neon-high); review records the model it used
 #   in $RW_LOGS/issue-N/review.model for post-review.sh.
 # exit: execs agy | 1 empty diff (review) | 3 agy not installed | 64 usage
 set -euo pipefail
@@ -36,14 +36,14 @@ PY
 # settings ALLOW DENY [DIR...]: agy skips hooks unless every workspace folder is trusted, so DIRs are trusted for this session
 settings() { python3 -c 'import json,sys
 a, d, wt, root, hooks, *dirs = sys.argv[1:]
-s = {"permissions": {"allow": json.loads(a), "deny": json.loads(d) + [f"write_file({hooks})", "command(gh)", "command(git)", "command(hc)"]}}
+s = {"permissions": {"allow": json.loads(a), "deny": json.loads(d) + [f"write_file({hooks})", "command(gh)", "command(git)", "command(orca)"]}}
 if wt.startswith(root + "/issue-"): s["trustedWorkspaces"] = [wt, hooks] + dirs
 print(json.dumps(s))' "$1" "$2" "$wt" "$RW_WT" "$hooks" "${@:3}"; }
 case "$mode" in
   work)
     allow=$(python3 -c 'import json,os,sys; w,*ro=sys.argv[1:]; print(json.dumps([f"read_file({w})", f"write_file({w})"] + [f"read_file({d})" for d in ro if d and os.path.isdir(d)]))' "$wt" "${RW_READ_ROOTS[@]}")
-    m=$(rw_work_model); model=${m:-$model}
-    exec agy --model "${model:-${AGY_WORK_MODEL:-gemini-4-neon-high}}" --sandbox --add-dir "$hooks" --settings "$(settings "$allow" '[]')" ;;
+    m=$(rw_work_model); model=${m:-$model}; prompt=$(rw_work_prompt)
+    exec agy --model "${model:-${AGY_WORK_MODEL:-gemini-4-neon-high}}" --sandbox --add-dir "$hooks" --settings "$(settings "$allow" '[]')" -i "$prompt" ;;
   review)
     n=$(basename "$wt"); n=${n#issue-}; log=$(rw_log_dir "$n")
     git fetch -q origin "$RW_BASE"
@@ -56,7 +56,7 @@ case "$mode" in
     allow=$(python3 -c 'import json,sys; w,l=sys.argv[1:]; print(json.dumps([f"read_file({w})", f"read_file({l})", f"write_file({l})"]))' "$wt" "$log")
     web=; if [ "$search" = deny ]; then web=" Do not use web search; list anything that needs an external check as unverified."; fi
     prompt="You are reviewing a pull request. The full diff (origin/$RW_BASE...HEAD) is in $log/review.diff (absolute path); read it with your file-reading tool, then read surrounding code in $wt as needed.
-Do not modify files in $wt and do not run commands (no git, gh or hc).$web Stay focused: read only the files the diff touches and their direct callers. Look for correctness bugs, security issues and missing tests; skip style nits.
+Do not modify files in $wt and do not run commands (no git, gh or orca).$web Stay focused: read only the files the diff touches and their direct callers. Look for correctness bugs, security issues and missing tests; skip style nits.
 Write your review to $log/review.md in Traditional Chinese (Taiwan) markdown: one-line verdict, then at most 8 findings as \`- path:line — issue\` (plain path, no links).
 If there is nothing worth fixing, say so in one line.
 End the file with exactly one last line: VERDICT: APPROVE if nothing must be fixed before merge, otherwise VERDICT: CHANGES. Then stop."

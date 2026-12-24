@@ -20,5 +20,7 @@ for d in "${RW_WRITABLE_ROOTS[@]}"; do mkdir -p "$d"; roots+=("\"$d\""); done
 mkdir -p "$wt/.codex"
 printf '[sandbox_workspace_write]\nnetwork_access = %s\nwritable_roots = [%s]\nexclude_slash_tmp = true\nexclude_tmpdir_env_var = true\n' \
   "$RW_CODEX_NETWORK" "$(IFS=,; echo "${roots[*]}")" > "$wt/.codex/config.toml"
+# its workspace in Orca's sidebar; a label only, so a failure does not stop the issue
+rw_orca worktree set --worktree "path:$wt" --display-name "issue-$n" --issue "$n" >/dev/null 2>&1 || echo "warning: Orca did not label the worktree" >&2
 "$(dirname "$0")/task-state.sh" "$n" WORKTREE="$wt" BRANCH="ai/issue-$n" >/dev/null
 echo "$wt"
