@@ -1,7 +1,9 @@
 . "$(dirname "$0")/helpers.sh"
 
-# README must open with the plugin.json version, so a bump that skips the README fails here
+# both READMEs must open with the plugin.json version, so a bump that skips one fails here
 want=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$S/../.claude-plugin/plugin.json")
-check "README version matches plugin.json" "$(sed -n '3p' "$S/../README.md")" "**Version:** $want"
+for f in README.md README-EN.md; do
+  check "$f version matches plugin.json" "$(sed -n '5p' "$S/../$f")" "**Version:** $want"
+done
 
 finish
