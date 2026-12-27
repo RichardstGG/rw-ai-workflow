@@ -1,4 +1,4 @@
-# Per-project settings for rw-ai-workflow, sourced by its scripts. Lives outside the repo.
+# Per-project settings for rw-herdr-workflow, sourced by its scripts. Lives outside the repo.
 # Use plain assignments (no `declare`/`local`): this file is sourced inside a function.
 
 RW_BASE=__BASE__                 # base branch for worktrees and PRs
@@ -23,7 +23,4 @@ RW_READ_ROOTS=()
 # Antigravity worker and reviewer: true lets them search the web without asking (only search_web, nothing else)
 RW_AGY_SEARCH=false
 
-# Antigravity's default models: worker (an issue's own model wins) and reviewer
-#AGY_WORK_MODEL=gemini-4-neon-high
-#AGY_MODEL=gemini-4-neon-high
-# Codex's model and effort live in ~/.codex/config.toml
+# Model and effort live in the hc templates' command lines (~/.config/herdr-core/templates/rw-*.md)

@@ -67,7 +67,7 @@ if [ -n "$verify" ] && grep -q '[^[:space:]]' "$verify"; then
   {
     t=$(gh issue list --repo "$RW_SLUG" --label ai:verify --state open --json number -q '.[0].number')
     [ -n "$t" ] || t=$(gh issue create --repo "$RW_SLUG" --title 待人工驗證 --label ai:verify \
-      --body "Manual checks for PRs merged by rw-ai-workflow, one comment per PR. Close when all are checked." | sed 's#.*/##')
+      --body "Manual checks for PRs merged by rw-herdr-workflow, one comment per PR. Close when all are checked." | sed 's#.*/##')
     printf '#%s %s\n\n%s\n' "$n" "$pr" "$(cat "$verify")" | gh issue comment "$t" --repo "$RW_SLUG" --body-file -
     echo "verify items posted to issue #$t"
   } || echo "warning: merged, but the verify items were not posted; post $verify by hand" >&2
