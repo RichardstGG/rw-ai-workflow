@@ -3,11 +3,12 @@
 # Once ai/issue-N is in origin/<base>: ends and removes the issue's hc terminals (labels rw_repo + rw_issue),
 # removes the worktree (and its agy trust entry), the local branch and the task state, then closes the issue if it is still open and drops ai:review.
 # Logs are kept. Each gh call gets 30 s ($RW_GH_TIMEOUT); what GitHub did not do is printed as commands to run by hand (still exit 0).
-# Not merged yet (or squash-merged), or the worktree or one of its submodules holds work that exists nowhere else: touches nothing and exits 1.
+# Not merged yet (or squash-merged), started by rw-orca-workflow, or the worktree or one of its submodules holds work that exists nowhere else: touches nothing and exits 1.
 # After a partial failure, fix the cause and run it again: the branch goes last, so until then every step is repeated or skipped.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"; rw_load
 n=${1:?issue number}; cd "$RW_MAIN"
+rw_own "$n" || exit 1
 git fetch -q --prune
 git merge-base --is-ancestor "ai/issue-$n" "origin/$RW_BASE" || {
   echo "ai/issue-$n is not in origin/$RW_BASE (squash merge, or not merged yet): nothing cleaned; delete with git branch -D if sure" >&2; exit 1; }

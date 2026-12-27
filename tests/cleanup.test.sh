@@ -50,6 +50,9 @@ left() { echo "$([ -d "$HOME/worktree/alice__RoadScope/issue-$1" ] && echo wt) $
 # kept DESC N REASON: refused before anything was touched
 kept() { check "$1: exit 1" "$code" 1; check_has "$1: reason" "$out" "$3"; check_lacks "$1: terminals untouched" "$log" "hc kill"; check "$1: all kept" "$(left "$2")" "wt ai/issue-$2 issue-$2.env issue-$2.reviewed issue-$2.verified"; }
 
+sub 109; "$S/task-state.sh" 109 DISPATCH=ctx_1 >/dev/null; clean 109; kept "started by rw-orca-workflow" 109 "rw-orca-workflow (Orca)"
+"$S/task-state.sh" 109 DISPATCH= TERM_WORK=roadscope-109-work >/dev/null; clean 109; check "an hc name: cleaned" "$code" 0
+
 sub 110; clean 110
 check "submodule: exit 0" "$code" 0
 check "submodule: worktree, branch and state gone" "$(left 110)" "  "

@@ -1,6 +1,8 @@
-# rw-ai-workflow
+# rw-herdr-workflow
 
-**Version:** 0.5.1
+**Version:** 0.7.0
+
+This is the **herdr core (`hc`)** version of the workflow formerly called rw-ai-workflow. The Orca version is [rw-orca-workflow](https://github.com/RichardstGG/rw-orca-workflow); [enable only one per project](#only-one-per-project).
 
 A Claude Code plugin for a three-agent workflow on GitHub issues, with every agent running as a herdr core (`hc`) terminal:
 
@@ -32,8 +34,8 @@ Optional: `agy` (reviews, agy work).
 ## Install
 
 ```
-/plugin marketplace add RichardstGG/rw-ai-workflow
-/plugin install rw-ai-workflow@rw-ai-workflow
+/plugin marketplace add RichardstGG/rw-herdr-workflow
+/plugin install rw-herdr-workflow@rw-herdr-workflow
 ```
 
 Then, inside a repo: ask Claude to run **ai-setup**. It checks the tools, writes `~/automation/projects/<owner>__<repo>/config.sh`,
@@ -110,3 +112,31 @@ RW_CODEX_NETWORK=true
 RW_WRITABLE_ROOTS=("$HOME/.pub-cache" "$HOME/.dart-tool" "$HOME/.config/flutter" "$HOME/sdk/flutter")
 RW_READ_ROOTS=("$HOME/.pub-cache" "$HOME/sdk/flutter")
 ```
+
+## Only one per project
+
+rw-herdr-workflow and rw-orca-workflow answer to the same phrases and share `~/automation` and `~/worktree`. With both enabled, `開跑 #N` can go to either. Both can be installed; enable one per project:
+
+```
+claude plugin disable rw-orca-workflow@rw-orca-workflow --scope local    # in the project's main checkout, then restart Claude
+```
+
+Finish and clean up an issue with the plugin that started it. If the other one is asked to start an agent for it or to clean it up, it refuses, because it cannot see the agents that may still be running.
+`config.sh`, `verify.sh` and logs work with both. The permission to run `auto-merge.sh` belongs to the plugin whose ai-setup ran last.
+
+## Switch from another version
+
+0.7.0 is 0.5.1 under a new name, plus the refusal above. The number is above 0.6.0 (the Orca version published as rw-ai-workflow) so that no release under the new name looks older than one under the old name.
+The plugin has a new name, so `claude plugin update` does not get you here: an installed rw-ai-workflow stops loading after its marketplace is refreshed from this repo. `~/automation` and `~/worktree` stay as they are.
+
+1. Let the running issues finish and run Cleanup with the old plugin. An issue Claude that is still running uses the old plugin's files.
+   To move an unfinished issue from an Orca version (0.6.0 or rw-orca-workflow), commit what is worth keeping on `ai/issue-N`, close its chat and tabs in Orca, and clear them: `<scripts>/task-state.sh N DISPATCH= TERM_WORK= TERM_VERIFY= TERM_REVIEW=`. With a PR, then say `PR #X 有 comment`. Without one, run `git worktree remove ~/worktree/<owner>__<repo>/issue-N` in the main checkout and say `開跑 #N`; the branch is reused.
+2. Install this plugin and remove the old one (for rw-orca-workflow, use its name in the last two lines, or [disable it per project](#only-one-per-project)):
+   ```
+   claude plugin marketplace add RichardstGG/rw-herdr-workflow
+   claude plugin install rw-herdr-workflow@rw-herdr-workflow
+   claude plugin uninstall rw-ai-workflow@rw-ai-workflow
+   claude plugin marketplace remove rw-ai-workflow
+   ```
+3. Restart Claude, and with `hc server` running, run **ai-setup** in each project. It adds the new permission rules, moves an existing `auto-merge.sh` permission to this plugin, and keeps every other rule, so nothing that was denied becomes allowed.
+   It also replaces the `rw-*` hc templates, which hold the plugin's path. A model you had set in one is in its `.bak.rw-herdr-workflow` copy; set it again.

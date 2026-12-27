@@ -1,8 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(*/rw-ai-workflow/*/scripts/*.sh *)",
-      "Bash(*/rw-ai-workflow/*/scripts/*.sh)",
+      "Bash(*/rw-herdr-workflow/*/scripts/*.sh *)",
+      "Bash(*/rw-herdr-workflow/*/scripts/*.sh)",
       "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
       "Bash(git fetch *)", "Bash(git switch *)",
       "Bash(git add *)", "Bash(git commit *)",

@@ -49,6 +49,18 @@ rw_work_model() {
   ( WORK_MODEL=; if [ -f "$RW_STATE/issue-$n.env" ]; then . "$RW_STATE/issue-$n.env"; fi; echo "${WORK_MODEL:-}" )
 }
 
+# rw_own N: fails when issue N's task state names agents of rw-orca-workflow (a DISPATCH or term_* handles), which shares the
+# state files. hc cannot see or stop those, so going on could start a second agent or remove the worktree under a running one.
+rw_own() {
+  local bad
+  bad=$( unset DISPATCH TERM_WORK TERM_VERIFY TERM_REVIEW; if [ -f "$RW_STATE/issue-$1.env" ]; then . "$RW_STATE/issue-$1.env"; fi
+    if [ -n "${DISPATCH:-}" ]; then printf 'DISPATCH= '; fi
+    for k in TERM_WORK TERM_VERIFY TERM_REVIEW; do if [[ ${!k:-} == term_* ]]; then printf '%s= ' "$k"; fi; done )
+  [ -z "$bad" ] && return
+  echo "issue $1 was started by rw-orca-workflow (Orca), whose agents this plugin cannot see: nothing done. Finish or clean it up with that plugin. Only if its chat and tabs are closed in Orca for certain: $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/task-state.sh $1 $bad" >&2
+  return 1
+}
+
 # rw_timeout SECS CMD...: run CMD, end it after SECS (exit 124). python3 because macOS has no `timeout`.
 rw_timeout() {
   python3 -c 'import subprocess, sys

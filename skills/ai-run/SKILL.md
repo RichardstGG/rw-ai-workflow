@@ -16,7 +16,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 - `.claude/settings.local.json` 不是合法 JSON（`python3 -m json.tool`）→ 先停下來告訴使用者。
 
 ## hc 使用規則（每一步都適用）
-- 開終端機一律用 `$S/hc-spawn.sh N <role> <template 或指令> [任務檔]`，它會設好名稱、label、cwd 並寫入 task-state，印出終端機名稱。exit 1 → 把它印出的錯誤告訴使用者（例如同名終端機還在、任務沒送到）並停下，不要重試同一個指令。
+- 開終端機一律用 `$S/hc-spawn.sh N <role> <template 或指令> [任務檔]`，它會設好名稱、label、cwd 並寫入 task-state，印出終端機名稱。印出 `was started by rw-orca-workflow`（`cleanup.sh` 也會印）：這個 issue 是另一個 plugin（Orca 版）開的，把訊息轉給使用者並停下，不要自己清 task-state。exit 1 → 把它印出的錯誤告訴使用者（例如同名終端機還在、任務沒送到）並停下，不要重試同一個指令。
   - 開頭是 `preflight codex:`／`preflight agy:`：啟動前檢查沒過，還沒開終端機。把清單一次全部轉給使用者處理，好了再跑同一個指令。模型不可用時請使用者從列出的模型選，不自行更換（選好用 `$S/task-state.sh N WORK_MODEL=<模型>`）。
   - worker 的 `task not delivered`：`hc read` 看畫面，把提示交給使用者 attach 處理；處理完用 `$S/hc-resend.sh N <template> <原任務檔>` 送進同一個 worker，不必移除重開（只送給還沒開始、正在等輸入的 worker；exit 1 就是沒送）。
 - 等待：`hc wait <名稱> --timeout 600 --json`。看回傳：
@@ -51,7 +51,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 - Finalize 2 的重派（agy 的第二次失敗改問使用者，見上）、Apply review 都沿用該 issue 目前的實作者與模型（task-state 的 `WORKER`、`WORK_MODEL`）；遇額度不足時同上詢問。
 - claude 第一次在某個資料夾啟動會詢問是否信任，終端機會變成 `blocked`，照上面的規則請使用者 attach 處理。agy 的信任由 `agy-launch.sh` 自動寫入（只限本 repo 的 issue worktree），仍出現信任詢問時一樣請使用者處理。
 - `rw-claude`、`rw-claude-opus` 以 auto mode 執行（不用逐一審核指令），git／gh／hc 一律禁止；auto mode 擋下的動作或仍出現的權限詢問，同樣請使用者 attach 決定。
-- Antigravity 實作時，commit 訊息註明 `Implemented by Antigravity via rw-ai-workflow`；Claude Sonnet 實作時註明 `Implemented by Claude Sonnet via rw-ai-workflow`；Claude Opus 實作時註明 `Implemented by Claude Opus via rw-ai-workflow`。
+- Antigravity 實作時，commit 訊息註明 `Implemented by Antigravity via rw-herdr-workflow`；Claude Sonnet 實作時註明 `Implemented by Claude Sonnet via rw-herdr-workflow`；Claude Opus 實作時註明 `Implemented by Claude Opus via rw-herdr-workflow`。
 
 ## 主對話：規劃與派工
 一個大版本開一個主對話（主 Claude，使用者用 `hc run --bg --name main --cwd <主 checkout> claude` 啟動並 attach），只負責討論、開 issue、派工、追進度；每個 issue 交給一個 issue Claude 跑完，主對話不讀 diff、不跑驗證，以免吃掉 context。
@@ -61,7 +61,7 @@ description: Run one ai:ready GitHub issue through Antigravity or Codex (routed 
 2. 使用者說「派工 #N [#M …]」：
    - 先在主對話內做 Dispatch 2 的 Scope 重疊檢查（包含這批 issue 彼此之間的重疊），有重疊就停下來說明。
    - **派工前先核准**：使用者沒有指定實作者／模型的 issue，逐一列出 issue Claude 的模型（Sonnet／Opus）、實作者與模型、一行理由，例如 `#601 issue Claude: Sonnet ｜ worker: Codex sol — 要追藍牙重連的根因`，使用者同意後才派工；同意只涵蓋列出的內容，使用者改了哪個就照改的派。
-   - 每個 issue 寫一個任務檔 `$log/issue-task.md`，第一行是 `/rw-ai-workflow:ai-run 開跑 #N <實作者> [模型]`（照「實作者」的分流決定，例如 `開跑 #N agy gemini-4-neon-high`、`開跑 #N codex`），第二行是「照 ai-run skill 的 Dispatch／Finalize 執行，不要自己實作或修改主 checkout」（issue Claude 不一定會自己對到 skill；在 plugin 自己的 repo 裡它曾直接動手改程式），接著是版本目標、這個 issue 和其他 issue 的關係，以及「完成或 blocked 時用 `$S/hc-tell.sh parent "<一行結論>"` 回報」（`$S` 寫成絕對路徑）。
+   - 每個 issue 寫一個任務檔 `$log/issue-task.md`，第一行是 `/rw-herdr-workflow:ai-run 開跑 #N <實作者> [模型]`（照「實作者」的分流決定，例如 `開跑 #N agy gemini-4-neon-high`、`開跑 #N codex`），第二行是「照 ai-run skill 的 Dispatch／Finalize 執行，不要自己實作或修改主 checkout」（issue Claude 不一定會自己對到 skill；在 plugin 自己的 repo 裡它曾直接動手改程式），接著是版本目標、這個 issue 和其他 issue 的關係，以及「完成或 blocked 時用 `$S/hc-tell.sh parent "<一行結論>"` 回報」（`$S` 寫成絕對路徑）。
    - `$S/hc-spawn.sh N issue "claude --model sonnet" $log/issue-task.md`（issue Claude 帶 `--outlive-parent`，主 Claude 重開不影響它）。
    - issue Claude 預設用 Sonnet。要改用 Opus（`"claude --model opus --effort high"`，hc-spawn 只放行這兩種）**必須先問使用者、得到同意**（說明哪個 issue、為什麼要用 Opus）；使用者在這次派工明確指定某個 issue 用 Opus 就算同意。同意只適用於那次問到的 issue。
 3. issue Claude 的回報、以及 hc 在它 blocked／結束時的通知，會自動成為主對話的訊息；需要等待時用 `hc wait --children any --timeout 600 --json`。依回報開頭處理：

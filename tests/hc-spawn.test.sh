@@ -102,6 +102,20 @@ out=$(HC_RUN_OUT='{"address":"t9"}' "$S/hc-spawn.sh" 101 review rw-agy-review-li
 check "review template allowed" "$out" roadscope-101-review
 check_has "missing first_message: records the terminal" "$(cat "$state")" "TERM_REVIEW=roadscope-101-review"
 
+# an issue that rw-orca-workflow started: its Orca agents are invisible here
+f=${state/101/103}
+for own in DISPATCH=ctx_1 TERM_WORK=term_1; do
+  rm -f "$f"; "$S/task-state.sh" 103 WORKTREE="$T/wt" "$own" >/dev/null; before=$(cat "$f")
+  for a in "issue|claude --model sonnet" "work|rw-codex" "verify|bash $S/verify.sh" "review|rw-agy-review"; do
+    : > "$STUB_LOG"; code=0; "$S/hc-spawn.sh" 103 "${a%%|*}" "${a#*|}" "$T/task.md" >/dev/null 2>"$T/err" || code=$?
+    check "Orca issue ($own), ${a%%|*}: exit 1" "$code" 1; check "Orca issue ($own), ${a%%|*}: hc not called" "$(cat "$STUB_LOG")" ""
+  done
+  check "Orca issue ($own): state unchanged" "$(cat "$f")" "$before"
+  check_has "Orca issue ($own): says how to clear it" "$(cat "$T/err")" "task-state.sh 103 ${own%%=*}= "
+done
+"$S/task-state.sh" 103 TERM_WORK= >/dev/null; code=0; "$S/hc-spawn.sh" 103 work rw-codex "$T/task.md" >/dev/null 2>&1 || code=$?
+check "Orca issue, handle cleared: starts" "$code" 0
+
 # preflight problems stop the launch before any terminal exists
 : > "$STUB_LOG"; code=0
 HC_EXEC_RC=1 "$S/hc-spawn.sh" 101 work rw-codex "$T/task.md" >/dev/null 2>"$T/err" || code=$?

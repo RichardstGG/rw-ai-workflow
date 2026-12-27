@@ -10,6 +10,7 @@
 # TASK_FILE's content becomes the launch task (the agent's first message).
 # Labels: rw_repo, rw_issue, rw_role, rw_agent. Task state gets TERM_<ROLE>=<name> (and WORKER for work).
 # Codex and agy programs go through preflight.sh first, so a known startup problem is reported before a terminal exists.
+# Refuses an issue that rw-orca-workflow started (rw_own in lib.sh).
 # exit: 0 started | 1 preflight or hc run failed or the task was not delivered (state untouched) | 64 usage
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"; rw_load
@@ -17,6 +18,7 @@ usage() { echo "usage: hc-spawn.sh N issue|work|verify|review PROGRAM [TASK_FILE
 [ $# -ge 3 ] || usage
 n=$1 role=$2 prog=$3 task=${4:-}
 [[ $n =~ ^[0-9]+$ ]] || usage "N must be a number"
+rw_own "$n" || exit 1
 case "$role:$prog" in
   "issue:claude --model sonnet" | "issue:claude --model opus --effort high" | "verify:bash $(cd "$(dirname "$0")" && pwd)/verify.sh" | "verify:bash $(cd "$(dirname "$0")" && pwd)/ci-wait.sh") ;;
   work:rw-* | review:rw-*) [[ $prog =~ ^rw-[a-z0-9-]+$ ]] || usage "not an rw-* template: $prog" ;;

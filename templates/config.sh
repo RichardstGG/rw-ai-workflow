@@ -1,4 +1,4 @@
-# Per-project settings for rw-ai-workflow, sourced by its scripts. Lives outside the repo.
+# Per-project settings for rw-herdr-workflow, sourced by its scripts. Lives outside the repo.
 # Use plain assignments (no `declare`/`local`): this file is sourced inside a function.
 
 RW_BASE=__BASE__                 # base branch for worktrees and PRs
